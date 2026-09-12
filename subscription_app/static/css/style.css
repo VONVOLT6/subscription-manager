@@ -1,0 +1,818 @@
+/* ---------------------------------------------------------------------------
+   Palette.
+
+   The previous set was brown-black throughout: beige text (#f7f1df), olive
+   muted text (#b7ad90) and brown hairlines (#363124). Everything sat in one
+   narrow hue band, so nothing had contrast and the whole interface read as
+   muddy rather than dark.
+
+   This version separates the two jobs. Neutrals are true dark greys with only
+   a trace of warmth, so text is crisp and surfaces stack visibly. Colour is
+   then spent deliberately: amber for the primary action and the current page,
+   and three supporting hues that exist only for data and status.
+   --------------------------------------------------------------------------- */
+:root {
+    /* Surfaces, each a visible step up from the last. */
+    --bg: #0a0a0c;
+    --bg-2: #0e0e11;
+    --panel: #141417;
+    --panel-soft: #1b1b1f;
+    --panel-raised: #232329;
+    --panel-hover: #2a2a31;
+
+    /* Hairlines. Translucent white sits correctly on any surface above,
+       instead of one fixed brown that only matched a single background. */
+    --line: rgba(255, 255, 255, 0.08);
+    --line-strong: rgba(255, 255, 255, 0.14);
+
+    /* Text: a real contrast ladder rather than three shades of beige. */
+    --text: #f2f2f4;
+    --muted: #9d9da8;
+    --faint: #6b6b76;
+
+    /* Brand accent. */
+    --accent: #f0b429;
+    --accent-strong: #ffc94d;
+    --accent-dark: #7a5a11;
+    --accent-wash: rgba(240, 180, 41, 0.13);
+
+    /* Supporting hues, for charts and status only. Held at a similar
+       lightness so no single one dominates a chart. */
+    --violet: #9b8cf8;
+    --teal: #3fc0a0;
+    --green: #4ec98a;
+    --yellow: #f0b429;
+    --red: #f26d78;
+
+    --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 24px rgba(0, 0, 0, 0.28);
+    --shadow-raised: 0 2px 6px rgba(0, 0, 0, 0.45), 0 16px 40px rgba(0, 0, 0, 0.35);
+}
+
+
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    min-height: 100vh;
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, 'Helvetica Neue',
+        Arial, sans-serif;
+    font-size: 15px;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+}
+
+a {
+    color: inherit;
+    text-decoration: none;
+}
+
+/* Links inside body copy still need to look like links. */
+.panel a:not(.btn),
+.help-page a:not(.btn),
+.muted a {
+    color: var(--accent-strong);
+}
+
+.panel a:not(.btn):hover {
+    text-decoration: underline;
+}
+
+.app-shell {
+    display: flex;
+    min-height: 100vh;
+}
+
+.sidebar {
+    width: 244px;
+    flex-shrink: 0;
+    padding: 22px 14px 18px;
+    border-right: 1px solid var(--line);
+    background: var(--bg-2);
+    position: sticky;
+    top: 0;
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    gap: 26px;
+}
+
+.brand {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    padding: 0 10px;
+}
+
+.brand-mark {
+    display: inline-grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    flex-shrink: 0;
+    border-radius: 9px;
+    background: var(--accent);
+    color: #17130a;
+}
+
+.brand-mark svg {
+    width: 19px;
+    height: 19px;
+}
+
+.brand-name {
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+}
+
+/* --- Navigation ----------------------------------------------------------
+   Icons instead of the numbers this used to show. "01" beside Dashboard is
+   decoration: it implies an order that does not exist and tells the user
+   nothing about where the link goes.
+   ------------------------------------------------------------------------- */
+
+.sidebar-nav {
+    display: grid;
+    gap: 2px;
+    align-content: start;
+}
+
+.sidebar-nav a {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    padding: 9px 10px;
+    border-radius: 8px;
+    color: var(--muted);
+    font-size: 14px;
+    font-weight: 500;
+    transition: background 0.15s ease, color 0.15s ease;
+}
+
+.sidebar-nav svg {
+    width: 18px;
+    height: 18px;
+    flex-shrink: 0;
+}
+
+.sidebar-nav a:hover {
+    background: rgba(255, 255, 255, 0.04);
+    color: var(--text);
+}
+
+/* The current page was previously indistinguishable from every other item,
+   so the sidebar never told you where you were. */
+.sidebar-nav a.is-current {
+    background: rgba(212, 175, 55, 0.12);
+    color: var(--accent-strong);
+    font-weight: 600;
+}
+
+/* --- Account block -------------------------------------------------------
+   Sign out belongs here, with the account it acts on, rather than in the list
+   of pages. It is a POST form because a GET logout can be triggered by any
+   <img src> pointing at the URL.
+   ------------------------------------------------------------------------- */
+
+.sidebar-account {
+    margin-top: auto;
+    padding-top: 14px;
+    border-top: 1px solid var(--line);
+}
+
+.account-identity {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 4px 10px 10px;
+    min-width: 0;
+}
+
+.account-avatar {
+    display: inline-grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    flex-shrink: 0;
+    border-radius: 50%;
+    background: var(--panel-raised);
+    border: 1px solid var(--line);
+    color: var(--accent-strong);
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.account-name {
+    font-size: 14px;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.account-signout {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    width: 100%;
+    padding: 9px 10px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--muted);
+    font-family: inherit;
+    font-size: 14px;
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease;
+}
+
+.account-signout svg {
+    width: 18px;
+    height: 18px;
+    flex-shrink: 0;
+}
+
+.account-signout:hover {
+    background: rgba(239, 90, 79, 0.1);
+    color: var(--red);
+}
+
+.main-content {
+    flex: 1;
+    min-width: 0;
+    padding: 30px 34px 48px;
+    overflow-x: hidden;
+}
+
+.auth-main {
+    display: grid;
+    place-items: center;
+    min-height: 100vh;
+    background:
+        linear-gradient(rgba(0, 0, 0, 0.62), rgba(0, 0, 0, 0.8)),
+        repeating-linear-gradient(90deg, rgba(212, 175, 55, 0.04) 0 1px, transparent 1px 90px);
+}
+
+/* --- Page header ---------------------------------------------------------
+   One heading per page. This previously sat under a topbar that repeated the
+   product name and an "Overview" eyebrow above it, which put three competing
+   headings on screen before any content.
+   ------------------------------------------------------------------------- */
+
+.page-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    gap: 16px;
+    margin-bottom: 26px;
+}
+
+.page-header h1,
+.auth-heading h1 {
+    margin: 0;
+}
+
+.page-header h1 {
+    font-size: 27px;
+    font-weight: 650;
+    letter-spacing: -0.01em;
+}
+
+.page-subtitle {
+    margin: 6px 0 0;
+    color: var(--muted);
+    font-size: 14px;
+    max-width: 640px;
+}
+
+.stats-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 16px;
+    margin-bottom: 16px;
+}
+
+.stat-card,
+.panel,
+.auth-card {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    box-shadow: var(--shadow-card);
+}
+
+.stat-card {
+    padding: 18px 20px;
+    transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.stat-card:hover {
+    border-color: var(--line-strong);
+    background: var(--panel-soft);
+}
+
+.stat-card span {
+    color: var(--muted);
+    font-size: 13px;
+    font-weight: 700;
+    text-transform: uppercase;
+}
+
+.stat-card strong {
+    display: block;
+    margin-top: 11px;
+    font-size: 28px;
+}
+
+.stat-card small {
+    display: block;
+    margin-top: 8px;
+    color: var(--muted);
+}
+
+.dashboard-grid {
+    display: grid;
+    grid-template-columns: 1.5fr 1fr;
+    gap: 16px;
+    margin-bottom: 16px;
+}
+
+.analytics-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+    margin-bottom: 16px;
+}
+
+.analytics-reveal {
+    animation: analyticsReveal 0.75s ease both;
+}
+
+.analytics-card {
+    min-height: 330px;
+    transform-origin: center;
+}
+
+.analytics-card canvas {
+    width: 100%;
+    min-height: 230px;
+}
+
+.analytics-wide {
+    grid-column: span 2;
+}
+
+@keyframes analyticsReveal {
+    from {
+        opacity: 0;
+        transform: translateY(22px) scale(0.985);
+        filter: blur(8px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+        filter: blur(0);
+    }
+}
+
+.panel {
+    padding: 18px;
+}
+
+.panel-heading {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+    margin-bottom: 16px;
+}
+
+.panel-heading h2 {
+    margin: 0;
+    font-size: 19px;
+}
+
+.panel-heading p {
+    margin: 6px 0 0;
+    color: var(--muted);
+    font-size: 13px;
+}
+
+.chart-panel {
+    min-height: 340px;
+}
+
+.alert-list {
+    display: grid;
+    gap: 10px;
+}
+
+.renewal-alert {
+    display: grid;
+    gap: 5px;
+    padding: 13px 15px;
+    background: var(--panel-soft);
+    border: 1px solid var(--line);
+    border-left: 3px solid var(--accent);
+    border-radius: 10px;
+}
+
+.renewal-alert span {
+    color: var(--muted);
+    font-size: 13px;
+}
+
+.table-wrap {
+    width: 100%;
+    overflow-x: auto;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+}
+
+table {
+    width: 100%;
+    border-collapse: collapse;
+    min-width: 820px;
+    background: transparent;
+}
+
+tbody tr {
+    transition: background 0.12s ease;
+}
+
+tbody tr:hover {
+    background: rgba(255, 255, 255, 0.025);
+}
+
+th,
+td {
+    padding: 14px;
+    border-bottom: 1px solid var(--line);
+    text-align: left;
+}
+
+th {
+    color: var(--faint);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    background: transparent;
+}
+
+td small {
+    display: block;
+    margin-top: 4px;
+    color: var(--muted);
+}
+
+.btn {
+    /* Was uppercase at weight 900, which made every button shout equally and
+       left no way to signal which action was the primary one. */
+    border: 0;
+    border-radius: 7px;
+    padding: 10px 16px;
+    color: var(--text);
+    background: var(--panel-soft);
+    cursor: pointer;
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    display: inline-flex;
+    justify-content: center;
+    align-items: center;
+    gap: 7px;
+    transition: background 0.15s ease, opacity 0.15s ease;
+}
+
+.btn.primary {
+    background: var(--accent);
+    color: #17130a;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 0 0 1px rgba(255, 255, 255, 0.06) inset;
+}
+
+.btn.primary:hover {
+    background: var(--accent-strong);
+}
+
+.btn.secondary {
+    border: 1px solid var(--line);
+    background: var(--panel-soft);
+}
+
+.btn.secondary:hover {
+    background: var(--panel-raised);
+    border-color: var(--line-strong);
+}
+
+.btn.tiny {
+    padding: 8px 10px;
+    font-size: 12px;
+}
+
+.btn.danger {
+    background: rgba(242, 109, 120, 0.12);
+    border: 1px solid rgba(242, 109, 120, 0.3);
+    color: var(--red);
+}
+
+.btn.danger:hover {
+    background: rgba(242, 109, 120, 0.2);
+}
+
+/* A visible keyboard focus ring. Without one, tabbing through the app gives
+   no indication of where you are. */
+:where(a, button, input, select, textarea):focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+.actions {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+}
+
+.actions form {
+    margin: 0;
+}
+
+.status,
+.pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 4px 9px;
+    border-radius: 999px;
+    border: 1px solid currentColor;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    white-space: nowrap;
+}
+
+.status.active,
+.success-pill {
+    background: rgba(78, 201, 138, 0.12);
+    color: var(--green);
+}
+
+.status.expired,
+.warning-pill {
+    background: var(--accent-wash);
+    color: var(--accent-strong);
+}
+
+.status.cancelled,
+.danger-pill {
+    background: rgba(242, 109, 120, 0.12);
+    color: var(--red);
+}
+
+.muted-pill {
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--muted);
+}
+
+.filters {
+    display: grid;
+    grid-template-columns: 1.5fr 1fr 1fr auto;
+    gap: 12px;
+    margin-bottom: 16px;
+}
+
+input,
+select,
+textarea {
+    width: 100%;
+    margin-top: 7px;
+    padding: 11px 13px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: var(--panel-soft);
+    color: var(--text);
+    font: inherit;
+    outline: none;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+input::placeholder,
+textarea::placeholder {
+    color: var(--faint);
+}
+
+input:focus,
+select:focus,
+textarea:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-wash);
+}
+
+label {
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.form-grid {
+    display: grid;
+    gap: 16px;
+}
+
+.two-column {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.full-width {
+    grid-column: 1 / -1;
+}
+
+.form-panel {
+    max-width: 960px;
+}
+
+.form-actions {
+    display: flex;
+    justify-content: flex-end;
+}
+
+.auth-card {
+    width: min(510px, calc(100vw - 32px));
+    padding: 34px;
+}
+
+.auth-heading {
+    display: grid;
+    justify-items: center;
+    text-align: center;
+    gap: 12px;
+    margin-bottom: 25px;
+}
+
+.auth-heading p {
+    margin: 0;
+    color: var(--muted);
+}
+
+.center {
+    text-align: center;
+}
+
+.flash-stack {
+    display: grid;
+    gap: 10px;
+    margin-bottom: 16px;
+}
+
+.flash {
+    padding: 11px 14px;
+    border-radius: 10px;
+    background: var(--panel-soft);
+    border: 1px solid var(--line);
+    font-size: 14px;
+}
+
+.flash.success {
+    border-color: rgba(78, 201, 138, 0.35);
+    background: rgba(78, 201, 138, 0.08);
+    color: var(--green);
+}
+
+.flash.danger {
+    border-color: rgba(242, 109, 120, 0.35);
+    background: rgba(242, 109, 120, 0.08);
+    color: var(--red);
+}
+
+.flash.warning {
+    border-color: rgba(240, 180, 41, 0.35);
+    background: var(--accent-wash);
+    color: var(--accent-strong);
+}
+
+@media (max-width: 980px) {
+    .app-shell {
+        display: block;
+    }
+
+    .sidebar {
+        position: static;
+        width: 100%;
+        height: auto;
+        border-right: 0;
+        border-bottom: 1px solid var(--line);
+    }
+
+    .sidebar nav {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+
+    .sidebar-footer {
+        margin-top: 18px;
+    }
+
+    .stats-grid,
+    .dashboard-grid,
+    .analytics-grid,
+    .filters,
+    .two-column {
+        grid-template-columns: 1fr;
+    }
+
+    .page-header {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+}
+
+@media (max-width: 560px) {
+    .main-content,
+    .sidebar {
+        padding: 18px;
+    }
+
+    .sidebar-nav {
+        grid-template-columns: 1fr 1fr;
+    }
+}
+
+/* ---------------------------------------------------------------------------
+   Setup, error and help pages.
+   --------------------------------------------------------------------------- */
+.notice-card {
+    max-width: 720px;
+    margin: 48px auto;
+    padding: 32px;
+    border-radius: 16px;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.notice-card h1 {
+    margin: 0 0 8px;
+}
+
+.notice-card .notice-code {
+    font-size: 13px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    opacity: 0.6;
+}
+
+.notice-card pre {
+    margin: 16px 0 0;
+    padding: 14px 16px;
+    border-radius: 10px;
+    background: rgba(0, 0, 0, 0.35);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    overflow-x: auto;
+    white-space: pre-wrap;
+    font-size: 13px;
+}
+
+.help-page {
+    max-width: 820px;
+}
+
+.help-page details {
+    padding: 14px 16px;
+    margin-bottom: 8px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.help-page summary {
+    cursor: pointer;
+    font-weight: 600;
+}
+
+.help-page details p {
+    margin: 10px 0 0;
+    opacity: 0.85;
+    line-height: 1.6;
+}
+
+.help-page h2 {
+    margin: 28px 0 12px;
+    font-size: 15px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    opacity: 0.7;
+}
+
+/* The auth pages show the same mark at a larger size than the sidebar. */
+.brand-mark-lg {
+    width: 46px;
+    height: 46px;
+    border-radius: 11px;
+}
+
+.brand-mark-lg svg {
+    width: 26px;
+    height: 26px;
+}

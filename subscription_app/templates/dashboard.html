@@ -1,0 +1,103 @@
+{% extends "base.html" %}
+
+{% block content %}
+<header class="page-header">
+    <div>
+        <h1>Dashboard</h1>
+    </div>
+    <a class="btn primary" href="{{ url_for('main.add_subscription') }}">+ Add Subscription</a>
+</header>
+
+<section class="stats-grid">
+    <article class="stat-card">
+        <span>Active Subscriptions</span>
+        <strong>{{ total_active }}</strong>
+        <small>Currently paid or renewing</small>
+    </article>
+    <article class="stat-card">
+        <span>Monthly Spending</span>
+        <strong>Rs. {{ "%.2f"|format(monthly_spending) }}</strong>
+        <small>Recurring monthly total</small>
+    </article>
+    <article class="stat-card">
+        <span>Yearly Estimate</span>
+        <strong>Rs. {{ "%.2f"|format(total_yearly) }}</strong>
+        <small>Projected annual cost</small>
+    </article>
+    <article class="stat-card">
+        <span>Renewals This Week</span>
+        <strong>{{ upcoming_renewals|length }}</strong>
+        <small>Needs attention soon</small>
+    </article>
+</section>
+
+<section class="dashboard-grid">
+    <div class="panel chart-panel">
+        <div class="panel-heading">
+            <div>
+                <h2>Monthly spending</h2>
+                <p>By category</p>
+            </div>
+        </div>
+        <canvas id="expenseChart"
+                data-labels='{{ chart_labels|tojson }}'
+                data-values='{{ chart_values|tojson }}'></canvas>
+    </div>
+
+    <div class="panel">
+        <div class="panel-heading">
+            <div>
+                <h2>Renewing soon</h2>
+                <p>Next 7 days</p>
+            </div>
+        </div>
+        <div class="alert-list">
+            {% for item in upcoming_renewals %}
+                <div class="renewal-alert">
+                    <strong>{{ item.service_name }}</strong>
+                    <span>{{ item.renewal_date.strftime("%d %b %Y") }} | {{ days_until(item.renewal_date) }} days left | Rs. {{ "%.2f"|format(item.monthly_cost) }}</span>
+                </div>
+            {% else %}
+                <p class="muted">No renewals due in the next 7 days.</p>
+            {% endfor %}
+        </div>
+    </div>
+</section>
+
+<section class="panel">
+    <div class="panel-heading">
+        <div>
+            <h2>Recently added</h2>
+        </div>
+        <a href="{{ url_for('main.subscriptions') }}">View all</a>
+    </div>
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Service</th>
+                    <th>Category</th>
+                    <th>Cost</th>
+                    <th>Renewal</th>
+                    <th>Status</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for sub in recent_subscriptions %}
+                <tr>
+                    <td>{{ sub.service_name }}</td>
+                    <td>{{ sub.category_name }}</td>
+                    <td>Rs. {{ "%.2f"|format(sub.monthly_cost) }}</td>
+                    <td>{{ sub.renewal_date.strftime("%d %b %Y") }}</td>
+                    <td><span class="status {{ sub.payment_status|lower }}">{{ sub.payment_status }}</span></td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="5" class="muted">No subscriptions added yet.</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+{% endblock %}

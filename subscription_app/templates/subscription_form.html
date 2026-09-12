@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+
+{% block content %}
+<header class="page-header">
+    <div>
+        <h1>{{ title }}</h1>
+    </div>
+    <a class="btn secondary" href="{{ url_for('main.subscriptions') }}">Back</a>
+</header>
+
+<section class="panel form-panel">
+    <form method="POST" class="form-grid two-column">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label>Service Name
+            <input type="text" name="service_name" required
+                   value="{{ subscription.service_name if subscription else '' }}"
+                   placeholder="Netflix">
+        </label>
+
+        <label>Category
+            <select name="category_id" required>
+                {% for category in categories %}
+                    <option value="{{ category.category_id }}"
+                        {% if subscription and subscription.category_id == category.category_id %}selected{% endif %}>
+                        {{ category.category_name }}
+                    </option>
+                {% endfor %}
+            </select>
+        </label>
+
+        <label>Monthly Cost
+            <input type="number" name="monthly_cost" min="0" step="0.01" required
+                   value="{{ subscription.monthly_cost if subscription else '' }}"
+                   placeholder="499">
+        </label>
+
+        <label>Renewal Date
+            <input type="date" name="renewal_date" required
+                   value="{% if subscription and subscription.renewal_date %}{{ subscription.renewal_date.strftime('%Y-%m-%d') }}{% endif %}">
+        </label>
+
+        <label>Payment Status
+            <select name="payment_status" required>
+                {% for status in ["Active", "Expired", "Cancelled"] %}
+                    <option value="{{ status }}"
+                        {% if subscription and subscription.payment_status == status %}selected{% endif %}>
+                        {{ status }}
+                    </option>
+                {% endfor %}
+            </select>
+        </label>
+
+        <label class="full-width">Notes
+            <textarea name="notes" rows="4" placeholder="Family plan, student discount, card ending 1234">{{ subscription.notes if subscription else '' }}</textarea>
+        </label>
+
+        <div class="form-actions full-width">
+            <button class="btn primary" type="submit">Save Subscription</button>
+        </div>
+    </form>
+</section>
+{% endblock %}

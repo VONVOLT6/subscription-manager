@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+
+{#
+  Shown when the database cannot be reached. This is the first thing anyone
+  sees if they clone the repository and run the app before setting MySQL up,
+  so it names the exact command rather than showing a stack trace.
+#}
+
+{% block content %}
+<section class="notice-card">
+    <span class="notice-code">Setup needed</span>
+    <h1>The database is not ready</h1>
+    <p>{{ message }}</p>
+
+    {% if hint %}
+    <pre>{{ hint }}</pre>
+    {% endif %}
+
+    <h2 style="margin-top:28px">Full setup, from scratch</h2>
+    <p class="muted">Three commands. The first needs Docker; if you already have MySQL running locally, skip it and put your credentials in <code>.env</code>.</p>
+    <pre>docker compose up -d
+python manage.py init-db --seed
+python app.py</pre>
+
+    <p class="muted" style="margin-top:20px">
+        To check what is wrong without starting the app, run
+        <code>python manage.py doctor</code> — it tests each part of the
+        connection in turn and says which step failed.
+    </p>
+</section>
+{% endblock %}

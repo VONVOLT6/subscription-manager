@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+
+{% block content %}
+<header class="page-header">
+    <div>
+        <h1>Analytics</h1>
+    </div>
+    <a class="btn primary" href="{{ url_for('main.add_subscription') }}">+ Add Subscription</a>
+</header>
+
+<section class="analytics-grid analytics-reveal">
+    <div class="panel analytics-card analytics-wide">
+        <div class="panel-heading">
+            <div>
+                <h2>Spending by category</h2>
+                <p>Active subscriptions only</p>
+            </div>
+        </div>
+        <canvas id="expenseChart"
+                data-labels='{{ chart_labels|tojson }}'
+                data-values='{{ chart_values|tojson }}'></canvas>
+    </div>
+
+    <div class="panel analytics-card">
+        <div class="panel-heading">
+            <div>
+                <h2>Payment Status Split</h2>
+                <p>Active, expired, and cancelled records</p>
+            </div>
+        </div>
+        <canvas id="statusDonut"
+                data-labels='{{ status_labels|tojson }}'
+                data-values='{{ status_values|tojson }}'></canvas>
+    </div>
+
+    <div class="panel analytics-card analytics-wide">
+        <div class="panel-heading">
+            <div>
+                <h2>Renewal Flow</h2>
+                <p>Upcoming renewal expense trend for the next six months</p>
+            </div>
+        </div>
+        <canvas id="renewalWorm"
+                data-labels='{{ trend_labels|tojson }}'
+                data-values='{{ trend_values|tojson }}'></canvas>
+    </div>
+</section>
+{% endblock %}

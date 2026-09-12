@@ -1,0 +1,22 @@
+# Lint configuration. Run with:  ruff check .
+line-length = 100
+target-version = "py311"
+
+exclude = [".venv", "venv", "__pycache__", "build"]
+
+[lint]
+select = [
+    "E",   # pycodestyle errors
+    "F",   # pyflakes
+    "I",   # import sorting
+    "B",   # bugbear: likely bugs rather than style
+    "UP",  # pyupgrade
+    "C4",  # comprehension simplifications
+]
+ignore = [
+    "E501",  # line length is handled by the formatter, not the linter
+]
+
+[lint.per-file-ignores]
+# Tests deliberately import fixtures that look unused to a linter.
+"tests/*" = ["F401", "F811"]

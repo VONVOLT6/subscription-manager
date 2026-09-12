@@ -1,0 +1,36 @@
+# Brings up the MySQL this application expects, so nobody has to install and
+# configure a database server before they can run the project.
+#
+#   docker compose up -d      start it
+#   docker compose down       stop it, keeping the data
+#   docker compose down -v    stop it and delete the data
+#
+# The credentials match .env.example, so the app connects with no further
+# configuration.
+
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: subtrack-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: subtrack
+      MYSQL_DATABASE: subscription_management
+    ports:
+      # Host 3307, so this cannot collide with a MySQL already installed
+      # locally on the default 3306.
+      - "3307:3306"
+    volumes:
+      - subtrack-data:/var/lib/mysql
+    healthcheck:
+      # Waits for MySQL to actually accept connections. The container reports
+      # "running" several seconds before the server is ready, and connecting in
+      # that window is the most common "it did not work" on a first run.
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-psubtrack"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+
+volumes:
+  subtrack-data:

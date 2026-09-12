@@ -1,0 +1,146 @@
+{% extends "base.html" %}
+
+{#
+  The user guide, inside the app. Anyone who opens SubTrack should be able to
+  answer any question about it from here, without a README and without asking
+  the person who wrote it.
+#}
+
+{% block content %}
+<section class="page-head">
+    <h1>Help</h1>
+    <p class="muted">How SubTrack works, what it stores, and what to do when something looks wrong.</p>
+</section>
+
+<div class="help-page">
+    <h2>Using it</h2>
+
+    <details open>
+        <summary>What does the Dashboard show me?</summary>
+        <p>
+            Four things: how many subscriptions are currently Active, what they
+            cost per month in total, that figure multiplied by twelve as a
+            yearly estimate, and anything renewing in the next seven days.
+            Below that is a breakdown of monthly spending by category.
+        </p>
+    </details>
+
+    <details>
+        <summary>How do I add a subscription?</summary>
+        <p>
+            <strong>Add New</strong> in the sidebar. Service name, category,
+            monthly cost and renewal date are required; notes are optional.
+            Saving also writes a payment record, so the subscription has a
+            history from the moment it exists.
+        </p>
+    </details>
+
+    <details>
+        <summary>What do the three statuses mean?</summary>
+        <p>
+            <strong>Active</strong> — you are paying for it, and it counts
+            towards your monthly and yearly totals.
+            <strong>Expired</strong> — it lapsed and you did not renew.
+            <strong>Cancelled</strong> — you ended it deliberately.
+            Only Active subscriptions are counted in spending, so marking
+            something Cancelled removes it from your totals without deleting
+            the record.
+        </p>
+    </details>
+
+    <details>
+        <summary>How do the renewal warnings work?</summary>
+        <p>
+            Each subscription is compared against today's date.
+            <strong>Overdue</strong> means the renewal date has passed.
+            <strong>Due soon</strong> means within seven days.
+            <strong>On track</strong> means further out. Nothing is charged or
+            emailed — this is a tracker, not a payment system.
+        </p>
+    </details>
+
+    <details>
+        <summary>Can I search and filter?</summary>
+        <p>
+            Yes, on the Subscriptions page. Search matches the service name,
+            and the two dropdowns filter by category and by status. They
+            combine, so you can ask for Active Entertainment subscriptions with
+            "prime" in the name. Filters are in the URL, so a filtered view can
+            be bookmarked.
+        </p>
+    </details>
+
+    <h2>Your data</h2>
+
+    <details>
+        <summary>Where is my data stored?</summary>
+        <p>
+            In a MySQL database on whatever machine you pointed the app at —
+            by default, one running locally. Nothing is sent anywhere else.
+            Every query is scoped to your own user id, so two accounts on the
+            same database cannot see each other's subscriptions.
+        </p>
+    </details>
+
+    <details>
+        <summary>Is my password stored safely?</summary>
+        <p>
+            It is hashed with a per-user salt (Werkzeug's PBKDF2) before being
+            written. The readable password is never stored, and cannot be
+            recovered from the database — which also means there is no password
+            reset, because there is nothing to send you.
+        </p>
+    </details>
+
+    <details>
+        <summary>What happens when I delete a subscription?</summary>
+        <p>
+            It is removed permanently, along with its payment records — the
+            foreign key cascades. There is no undo and no archive, so use
+            <strong>Cancelled</strong> instead if you want to keep the history.
+        </p>
+    </details>
+
+    <h2>When something looks wrong</h2>
+
+    <details>
+        <summary>"The database is not ready"</summary>
+        <p>
+            MySQL is not running, or the schema has never been applied. Run
+            <code>python manage.py doctor</code> — it checks the server, the
+            login and the tables in turn and tells you which step failed and
+            what to run.
+        </p>
+    </details>
+
+    <details>
+        <summary>"The form has expired. Go back and try again."</summary>
+        <p>
+            Every form carries a token that stops another website from
+            submitting it on your behalf. The token is tied to your session, so
+            this appears if you left a tab open across a sign-out or a server
+            restart. Reload the page and submit again.
+        </p>
+    </details>
+
+    <details>
+        <summary>My monthly total looks wrong</summary>
+        <p>
+            Only <strong>Active</strong> subscriptions are counted. A
+            subscription you are still paying for but marked Expired or
+            Cancelled will be missing from the total. The yearly figure is
+            simply the monthly total times twelve — it does not model annual
+            plans billed once a year.
+        </p>
+    </details>
+
+    <details>
+        <summary>Is there an API?</summary>
+        <p>
+            One endpoint: <code>/healthz</code> returns JSON saying whether the
+            app and its database are both up. It is there for monitoring, and
+            needs no session.
+        </p>
+    </details>
+</div>
+{% endblock %}

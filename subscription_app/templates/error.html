@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section class="notice-card">
+    <span class="notice-code">Error {{ code }}</span>
+    <h1>{{ heading }}</h1>
+    <p>{{ message }}</p>
+    <p style="margin-top:24px">
+        <a class="btn primary" href="{{ url_for('main.home') }}">Back to the dashboard</a>
+    </p>
+</section>
+{% endblock %}
