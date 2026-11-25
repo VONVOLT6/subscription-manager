@@ -182,7 +182,17 @@ def cmd_doctor(_args: argparse.Namespace) -> int:
         fail(f"Missing tables: {', '.join(sorted(missing))}")
         print("\n  Apply the schema with:  python manage.py init-db\n")
         return 1
-    ok("All four tables exist")
+    ok("All four core tables exist")
+
+    # scan_imports arrived after the first release, so a database made
+    # before it is not broken - it just needs the migration. Warn rather
+    # than fail, and name the file to run.
+    if "scan_imports" not in tables:
+        warn("No scan_imports table, so screenshot scanning will fail. "
+             "Add it with:  mysql -u root -p subscription_management "
+             "< sql/migrations/001_add_scan_imports.sql")
+    else:
+        ok("scan_imports table exists")
 
     # Step 4: is there anything in it?
     connection = connect()
@@ -200,6 +210,22 @@ def cmd_doctor(_args: argparse.Namespace) -> int:
              "Run:  python manage.py seed")
     else:
         ok(f"{categories} categories, {users} users")
+
+    # Step 5: screenshot scanning. Entirely optional - Tesseract is a
+    # separate program and everything else works without it - so this
+    # reports and never fails the check.
+    try:
+        from subscription_app.ocr import engine_status
+
+        ready, message = engine_status(os.getenv("TESSERACT_CMD", ""))
+        if ready:
+            ok(message)
+        else:
+            warn(f"{message} Everything else works; the README says how "
+                 "to enable it.")
+    except ImportError:
+        warn("Pillow or pytesseract is missing, so screenshot scanning is "
+             "off. Run:  pip install -r requirements.txt")
 
     print(f"\n{_paint('Everything checks out.', GREEN)} Start the app with:  python app.py\n")
     return 0

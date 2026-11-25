@@ -1,0 +1,105 @@
+{#
+  Upload a screenshot to read a subscription out of it.
+
+  The page is honest about what it can do. OCR is not reliable enough to
+  promise a result, so the copy says "usually" rather than "will", and the
+  guidance below the field is concrete about which images work — that does
+  more for the success rate than any wording on the button.
+#}
+{% extends "base.html" %}
+
+{% block content %}
+<header class="page-header">
+    <div>
+        <h1>Scan a screenshot</h1>
+        <p class="page-subtitle">Read a subscription's price and renewal date out of a picture, then check it before saving.</p>
+    </div>
+    <a class="btn secondary" href="{{ url_for('main.subscriptions') }}">Back</a>
+</header>
+
+{% if not ocr_ready %}
+    {# Tesseract is a separate program, so this is a setup problem, not a bug.
+       Same treatment as a missing database: say what to run. #}
+    <section class="panel">
+        <h2 class="panel-heading">Screenshot scanning is not set up</h2>
+        <p class="muted">{{ ocr_message }}</p>
+        {% if install_hint %}<pre class="setup-hint">{{ install_hint }}</pre>{% endif %}
+        <p class="muted">
+            Everything else works without it. You can
+            <a href="{{ url_for('main.add_subscription') }}">add a subscription by hand</a>
+            in the meantime.
+        </p>
+    </section>
+{% else %}
+<div class="scan-layout">
+    <section class="panel">
+        <form method="POST" enctype="multipart/form-data" class="scan-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+            <label class="scan-field">
+                <span class="scan-field-label">Screenshot or photo</span>
+                <input type="file" name="screenshot" accept="{{ accept }}" required
+                       data-scan-input>
+                <small class="muted">PNG, JPEG or WebP, up to {{ max_mb }} MB.</small>
+            </label>
+
+            <p class="scan-privacy">
+                The image is read and then discarded. It is never saved to the
+                server, and neither is the text taken from it — only the price,
+                date and service name it found, so you can see later where a
+                figure came from.
+            </p>
+
+            <div class="form-actions">
+                <button class="btn primary" type="submit" data-scan-submit>Read this image</button>
+            </div>
+        </form>
+    </section>
+
+    <section class="panel scan-guide">
+        <h2 class="panel-heading">What works best</h2>
+        <ul class="scan-list">
+            <li><strong>A screenshot beats a photo.</strong> Text in a screenshot is sharp; a photo of a screen adds glare and blur.</li>
+            <li><strong>Try the billing page</strong> in the app or on the website — Netflix's "Membership &amp; Billing", Spotify's "Your plan", Google One's "Manage membership".</li>
+            <li><strong>A payment email or bank message</strong> works too, as long as the amount and date are both visible.</li>
+            <li><strong>Include the price and the date together.</strong> Cropping to just the price loses the renewal date.</li>
+            <li><strong>Dark mode is fine.</strong> Light text on black is inverted before reading.</li>
+        </ul>
+
+        <h2 class="panel-heading">What it reads</h2>
+        <p class="muted">
+            The service name, the price, the billing period, the renewal date
+            and whether the subscription is active. An annual price is divided
+            into a monthly one, because that is what this app stores.
+        </p>
+        <p class="muted">
+            Nothing is saved automatically. You get the add form with the
+            fields filled in, each marked with how certain the reading was, and
+            you correct anything wrong before saving.
+        </p>
+    </section>
+</div>
+{% endif %}
+
+{% if scan is defined and scan %}
+    {# Reached when the image was read but nothing useful was found. Showing
+       the raw text is the fastest way for someone to tell a bad screenshot
+       from a parsing gap — and if it is a parsing gap, it is worth reporting. #}
+    <section class="panel">
+        <h2 class="panel-heading">The text read from that image</h2>
+        {% if scan.text %}
+            <pre class="ocr-text">{{ scan.text }}</pre>
+            <p class="muted">
+                If that text looks correct but the fields were still missed,
+                the price or date is probably written in a format this app does
+                not recognise yet. Adding it by hand takes a moment.
+            </p>
+        {% else %}
+            <p class="muted">No text at all could be read from that image.</p>
+        {% endif %}
+        <div class="form-actions">
+            <a class="btn primary" href="{{ url_for('main.add_subscription') }}">Add it by hand</a>
+        </div>
+    </section>
+{% endif %}
+{% endblock %}

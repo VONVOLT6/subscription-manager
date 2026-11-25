@@ -816,3 +816,217 @@ label {
     width: 26px;
     height: 26px;
 }
+
+/* ---------------------------------------------------------------------------
+   Screenshot scanning.
+
+   The review panel has one job: make a wrong reading obvious before it is
+   saved. So confidence is a word rather than a percentage ("a guess" says
+   more than "40%"), and the evidence sits under each value in the dimmest
+   text on the page - available when you look for it, never competing with
+   the value itself.
+   --------------------------------------------------------------------------- */
+.header-actions {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.scan-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 20px;
+    align-items: start;
+}
+
+@media (max-width: 900px) {
+    .scan-layout {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+.scan-field {
+    display: block;
+    margin-bottom: 18px;
+}
+
+.scan-field-label {
+    display: block;
+    margin-bottom: 8px;
+    font-weight: 600;
+}
+
+.scan-form input[type="file"] {
+    width: 100%;
+    padding: 18px;
+    border: 1px dashed var(--line-strong);
+    border-radius: 12px;
+    background: var(--panel-soft);
+    color: var(--text);
+    cursor: pointer;
+    font: inherit;
+}
+
+.scan-form input[type="file"]:hover {
+    border-color: var(--accent);
+    background: var(--panel-raised);
+}
+
+.scan-form input[type="file"]:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+.scan-form small {
+    display: block;
+    margin-top: 8px;
+}
+
+.scan-privacy {
+    margin: 0 0 20px;
+    padding: 12px 14px;
+    border-left: 2px solid var(--teal);
+    background: rgba(63, 192, 160, 0.07);
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 1.6;
+}
+
+.scan-guide .panel-heading:not(:first-child) {
+    margin-top: 24px;
+}
+
+.scan-list {
+    margin: 0 0 4px;
+    padding-left: 18px;
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 1.7;
+}
+
+.scan-list li {
+    margin-bottom: 8px;
+}
+
+.scan-list strong {
+    color: var(--text);
+    font-weight: 600;
+}
+
+/* The review panel, shown above the prefilled form. */
+.scan-review {
+    border-left: 2px solid var(--accent);
+}
+
+.scan-findings {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: 14px;
+    margin: 0 0 18px;
+}
+
+.scan-finding dt {
+    margin-bottom: 4px;
+    color: var(--faint);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.scan-finding dd {
+    margin: 0;
+}
+
+.scan-value {
+    display: inline-block;
+    margin-right: 6px;
+    font-size: 15px;
+    font-weight: 600;
+}
+
+.scan-missing {
+    color: var(--faint);
+    font-weight: 400;
+    font-style: italic;
+}
+
+.scan-evidence {
+    display: block;
+    margin-top: 4px;
+    color: var(--faint);
+    font-size: 11px;
+    line-height: 1.5;
+}
+
+.confidence {
+    display: inline-block;
+    padding: 2px 7px;
+    border-radius: 999px;
+    border: 1px solid currentColor;
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    vertical-align: 2px;
+}
+
+.confidence-high { color: var(--green); }
+.confidence-medium { color: var(--yellow); }
+.confidence-low { color: var(--red); }
+
+.scan-warnings {
+    margin: 0 0 16px;
+    padding: 12px 16px 12px 32px;
+    border-radius: 10px;
+    background: var(--accent-wash);
+    color: var(--text);
+    font-size: 13px;
+    line-height: 1.65;
+}
+
+.scan-warnings li + li {
+    margin-top: 6px;
+}
+
+.scan-raw summary {
+    color: var(--muted);
+    cursor: pointer;
+    font-size: 13px;
+}
+
+.scan-raw summary:hover {
+    color: var(--text);
+}
+
+/* OCR output, shown verbatim. Monospace because alignment is part of the
+   evidence: it shows how the engine broke the image into lines. */
+.ocr-text {
+    margin: 12px 0 0;
+    padding: 14px 16px;
+    max-height: 320px;
+    overflow: auto;
+    border-radius: 10px;
+    background: rgba(0, 0, 0, 0.35);
+    border: 1px solid var(--line);
+    color: var(--muted);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12px;
+    line-height: 1.6;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+.setup-hint {
+    margin: 14px 0;
+    padding: 14px 16px;
+    border-radius: 10px;
+    background: rgba(0, 0, 0, 0.35);
+    border: 1px solid var(--line);
+    color: var(--muted);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12px;
+    line-height: 1.7;
+    overflow-x: auto;
+    white-space: pre-wrap;
+}

@@ -6,7 +6,10 @@
         <h1>Subscriptions</h1>
         <p class="page-subtitle">{{ subscriptions|length }} {{ "subscription" if subscriptions|length == 1 else "subscriptions" }}{% if selected_search or selected_category or selected_status %} matching your filters{% endif %}.</p>
     </div>
-    <a class="btn primary" href="{{ url_for('main.add_subscription') }}">+ Add Subscription</a>
+    <div class="header-actions">
+        <a class="btn secondary" href="{{ url_for('main.scan_subscription') }}">Scan a screenshot</a>
+        <a class="btn primary" href="{{ url_for('main.add_subscription') }}">+ Add Subscription</a>
+    </div>
 </header>
 
 <section class="panel">

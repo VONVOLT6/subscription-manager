@@ -1,16 +1,106 @@
+{#
+  Add, edit, or confirm a scanned subscription.
+
+  One template for all three, because the fields and the validation are the
+  same and a second copy would drift. When `scan` is passed in, a review panel
+  appears above the form showing what the OCR read and how much to trust each
+  reading; the fields themselves are ordinary, editable inputs, so correcting
+  a misread costs nothing.
+#}
 {% extends "base.html" %}
 
 {% block content %}
 <header class="page-header">
     <div>
         <h1>{{ title }}</h1>
+        {% if scan %}
+            <p class="page-subtitle">Read from your screenshot. Check every field, then save.</p>
+        {% endif %}
     </div>
     <a class="btn secondary" href="{{ url_for('main.subscriptions') }}">Back</a>
 </header>
 
+{% if scan %}
+<section class="panel scan-review">
+    <h2 class="panel-heading">
+        What the scan found
+        <span class="pill {{ 'warning-pill' if scan.needs_attention else 'success-pill' }}">
+            {{ scan.found_count }} of {{ scan.fields|length }} fields
+        </span>
+    </h2>
+
+    {#
+      Confidence is a rule-based score, not a probability. It says which rule
+      matched — a known service name, a price with a currency symbol beside
+      it, a date next to the words "next billing". Showing the evidence
+      alongside it means a wrong reading is obvious at a glance instead of
+      being taken on trust.
+    #}
+    <dl class="scan-findings">
+        {% for name, found in scan.fields.items() %}
+        <div class="scan-finding">
+            <dt>{{ name.replace("_", " ")|title }}</dt>
+            <dd>
+                {% if found.found %}
+                    <span class="scan-value">
+                        {% if name == "renewal_date" %}{{ found.value.strftime("%d %b %Y") }}
+                        {% else %}{{ found.value }}{% endif %}
+                    </span>
+                    <span class="confidence confidence-{{ found.level }}">
+                        {{ {"high": "certain", "medium": "likely", "low": "a guess"}[found.level] }}
+                    </span>
+                    {% if found.evidence %}<small class="scan-evidence">{{ found.evidence }}</small>{% endif %}
+                {% else %}
+                    <span class="scan-value scan-missing">not found</span>
+                    <small class="scan-evidence">type it in below</small>
+                {% endif %}
+            </dd>
+        </div>
+        {% endfor %}
+        {% if scan.payment_status.found %}
+        {# Only shown when the screenshot actually says so - a cancellation
+           notice or a failed payment. Silence is not evidence of "Active". #}
+        <div class="scan-finding">
+            <dt>Payment status</dt>
+            <dd>
+                <span class="scan-value">{{ scan.payment_status.value }}</span>
+                <span class="confidence confidence-{{ scan.payment_status.level }}">
+                    {{ {"high": "certain", "medium": "likely", "low": "a guess"}[scan.payment_status.level] }}
+                </span>
+                <small class="scan-evidence">{{ scan.payment_status.evidence }}</small>
+            </dd>
+        </div>
+        {% endif %}
+    </dl>
+
+    {% if scan.warnings %}
+    <ul class="scan-warnings">
+        {% for warning in scan.warnings %}<li>{{ warning }}</li>{% endfor %}
+    </ul>
+    {% endif %}
+
+    {% if scan.text %}
+    <details class="scan-raw">
+        <summary>Show the text read from the image</summary>
+        <pre class="ocr-text">{{ scan.text }}</pre>
+    </details>
+    {% endif %}
+</section>
+{% endif %}
+
 <section class="panel form-panel">
-    <form method="POST" class="form-grid two-column">
+    {#
+      `form_action` lets the scan review post into the ordinary add route.
+      Without it the form would post back to /subscriptions/scan, which has no
+      image on a second visit and would simply re-render the upload page.
+    #}
+    <form method="POST" action="{{ form_action or request.path }}" class="form-grid two-column">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        {% if scan_id %}
+            {# Links the saved row back to the scan it came from. #}
+            <input type="hidden" name="scan_id" value="{{ scan_id }}">
+        {% endif %}
+
         <label>Service Name
             <input type="text" name="service_name" required
                    value="{{ subscription.service_name if subscription else '' }}"
@@ -56,6 +146,9 @@
 
         <div class="form-actions full-width">
             <button class="btn primary" type="submit">Save Subscription</button>
+            {% if scan %}
+                <a class="btn secondary" href="{{ url_for('main.scan_subscription') }}">Scan a different image</a>
+            {% endif %}
         </div>
     </form>
 </section>

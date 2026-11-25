@@ -3,3 +3,9 @@ PyMySQL==1.1.1
 cryptography==42.0.8
 python-dotenv==1.0.1
 Werkzeug==3.0.3
+
+# Screenshot scanning. pytesseract is a thin wrapper that shells out to
+# the Tesseract program, which is installed separately - see the README.
+# Pillow decodes the upload and does the preprocessing.
+Pillow==11.0.0
+pytesseract==0.3.13

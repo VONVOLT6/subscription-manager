@@ -36,6 +36,77 @@
     </details>
 
     <details>
+        <summary>Can it read a subscription off a screenshot?</summary>
+        <p>
+            Yes. <strong>Scan a screenshot</strong> on the Subscriptions page.
+            Upload a picture of a billing page, a payment email or a bank
+            message, and it reads the service name, the price, the billing
+            period and the renewal date out of it.
+        </p>
+        <p>
+            Nothing is saved automatically. You get the add form with the
+            fields already filled in, each one marked
+            <strong>certain</strong>, <strong>likely</strong> or
+            <strong>a guess</strong>, and the text it read from the image shown
+            underneath. Correct anything wrong, then save as normal.
+        </p>
+    </details>
+
+    <details>
+        <summary>Which screenshots work best?</summary>
+        <p>
+            A screenshot beats a photo of a screen every time, because the text
+            is sharp. Include the price and the date in the same image —
+            cropping tightly to the price loses the renewal date. Dark mode is
+            fine. Try the billing page in the app or on the website: Netflix's
+            <em>Membership &amp; Billing</em>, Spotify's <em>Your plan</em>,
+            Google One's <em>Manage membership</em>.
+        </p>
+        <p>
+            If a scan comes back with nothing, the page shows you the text it
+            managed to read. If that text looks like nonsense, the image was
+            too small or too blurry. If it looks correct but the fields were
+            still missed, the price or date is in a format not recognised yet —
+            type it in by hand.
+        </p>
+    </details>
+
+    <details>
+        <summary>Is my screenshot stored anywhere?</summary>
+        <p>
+            No. The image is read and then discarded, and the text taken from
+            it is not kept either. What is recorded is the service name, price
+            and date that were detected, so you can see later where a figure
+            came from, plus a fingerprint of the image so you are warned if you
+            scan the same one twice.
+        </p>
+        <p>
+            This matters because a billing screenshot usually shows more than
+            a price — the last four digits of a card, an address, an email
+            address. None of that is anything this app needs.
+        </p>
+    </details>
+
+    <details>
+        <summary>Why did it get the price or date wrong?</summary>
+        <p>
+            Reading text out of an image is guesswork, and some of it is
+            genuinely ambiguous. Three cases come up often:
+        </p>
+        <p>
+            <strong>An annual price.</strong> This app stores a monthly cost, so
+            Rs. 1,499 per year is saved as Rs. 124.92 per month. The exact
+            conversion is shown so you can check it.
+            <strong>A date like 03/04/2026.</strong> That is 3 April if the day
+            comes first and 4 March if the month does. It is read day first and
+            flagged as a guess.
+            <strong>A price in dollars.</strong> Every total in this app is in
+            rupees, so a dollar amount is flagged for you to convert rather
+            than being recorded as though it were rupees.
+        </p>
+    </details>
+
+    <details>
         <summary>What do the three statuses mean?</summary>
         <p>
             <strong>Active</strong> — you are paying for it, and it counts
@@ -102,6 +173,16 @@
     </details>
 
     <h2>When something looks wrong</h2>
+
+    <details>
+        <summary>Screenshot scanning says it is not set up</summary>
+        <p>
+            Scanning needs a separate program called Tesseract, which does the
+            actual reading. The scan page shows the one command that installs
+            it for your system. Everything else in the app works without it.
+        </p>
+    </details>
+
 
     <details>
         <summary>"The database is not ready"</summary>

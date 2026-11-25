@@ -7,10 +7,11 @@ import secrets
 from datetime import timedelta
 
 from dotenv import load_dotenv
-from flask import Flask, render_template
+from flask import Flask, abort, render_template, request
 
 from subscription_app import security
 from subscription_app.db import DatabaseUnavailable
+from subscription_app.uploads import MAX_UPLOAD_BYTES
 
 __version__ = "2.0.0"
 
@@ -61,7 +62,13 @@ def _configure(app: Flask, overrides: dict) -> None:
         SESSION_COOKIE_SECURE=_is_production(),
         PERMANENT_SESSION_LIFETIME=timedelta(days=7),
         # Rejects an oversized request body before it is read into memory.
-        MAX_CONTENT_LENGTH=1 * 1024 * 1024,
+        # Screenshot upload needs headroom a text form does not, so this is
+        # the image limit plus a little for the rest of the multipart body.
+        # Every other endpoint is held to FORM_BODY_LIMIT by the hook below.
+        MAX_CONTENT_LENGTH=MAX_UPLOAD_BYTES + (256 * 1024),
+        # Where Tesseract lives, when it is not on PATH. The Windows installer
+        # does not add it, so this is the usual thing to set.
+        TESSERACT_CMD=os.getenv("TESSERACT_CMD", ""),
     )
     app.config.update(overrides)
 
@@ -76,7 +83,17 @@ def _is_production() -> bool:
     return os.getenv("FLASK_ENV", "development").lower() == "production"
 
 
+#: The largest body any endpoint other than the screenshot upload may send.
+#: Raising MAX_CONTENT_LENGTH for one route would otherwise let every form in
+#: the app accept a ten-megabyte POST.
+FORM_BODY_LIMIT = 1 * 1024 * 1024
+
+#: Endpoints allowed to receive a file upload.
+UPLOAD_ENDPOINTS = frozenset({"main.scan_subscription"})
+
+
 def _register_security(app: Flask) -> None:
+    app.before_request(_limit_body_size)
     app.before_request(security.csrf_protect)
 
     # Makes csrf_token() callable from any template, so a form cannot forget
@@ -90,6 +107,19 @@ def _register_security(app: Flask) -> None:
         response.headers.setdefault("X-Frame-Options", "DENY")
         response.headers.setdefault("Referrer-Policy", "same-origin")
         return response
+
+
+def _limit_body_size() -> None:
+    """Hold ordinary forms to a small body, whatever the global limit is.
+
+    Runs before the CSRF check, so a huge body is refused before anything
+    parses it.
+    """
+    if request.endpoint in UPLOAD_ENDPOINTS:
+        return
+    length = request.content_length
+    if length is not None and length > FORM_BODY_LIMIT:
+        abort(413)
 
 
 def _register_error_handlers(app: Flask) -> None:
@@ -136,6 +166,29 @@ def _register_error_handlers(app: Flask) -> None:
                 title="Bad request",
             ),
             400,
+        )
+
+    @app.errorhandler(413)
+    def handle_too_large(error):
+        """A body over the limit.
+
+        Flask aborts the request before any view runs, so the message has to
+        be written here rather than next to the upload field.
+        """
+        return (
+            render_template(
+                "error.html",
+                code=413,
+                heading="That upload is too large",
+                message=(
+                    f"Images must be under "
+                    f"{MAX_UPLOAD_BYTES // (1024 * 1024)} MB. A screenshot is "
+                    "normally well under 1 MB; a photo of a screen can be "
+                    "cropped to just the part showing the subscription."
+                ),
+                title="Too large",
+            ),
+            413,
         )
 
     @app.errorhandler(500)

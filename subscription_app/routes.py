@@ -13,6 +13,7 @@ from datetime import date
 import pymysql
 from flask import (
     Blueprint,
+    current_app,
     flash,
     jsonify,
     redirect,
@@ -23,8 +24,9 @@ from flask import (
 )
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from subscription_app import security
+from subscription_app import ocr, security, uploads
 from subscription_app.db import check_connection, execute, fetch_all, fetch_one, get_cursor
+from subscription_app.extract import extract
 from subscription_app.helpers import days_until, login_required
 from subscription_app.validators import validate_registration, validate_subscription
 
@@ -308,12 +310,193 @@ def subscriptions():
     )
 
 
+# -------------------------------------------------------------- scanning
+
+
+def _tesseract_cmd() -> str:
+    return current_app.config.get("TESSERACT_CMD", "")
+
+
+def _category_id_for(name: str | None, categories: list[dict]) -> int | None:
+    """Map a detected category name onto a real row id.
+
+    Returns None when there is no match, so the form falls back to its first
+    option rather than selecting a category that does not exist.
+    """
+    if not name:
+        return None
+    wanted = name.strip().lower()
+    for category in categories:
+        if category["category_name"].strip().lower() == wanted:
+            return category["category_id"]
+    return None
+
+
+def _scan_id_from_form() -> int | None:
+    """Read the scan this form came from, if any.
+
+    Only the shape is checked here. Ownership is enforced by the UPDATE,
+    which is scoped to the signed-in user, so a forged id matches no row
+    instead of relabelling somebody else's scan.
+    """
+    raw = (request.form.get("scan_id") or "").strip()
+    return int(raw) if raw.isdigit() else None
+
+
+def _record_scan(user_id: int, digest: str, engine: str, result) -> int:
+    """Save what the OCR read, before the user has confirmed any of it.
+
+    Written at this point rather than after saving, so an import that the user
+    abandons still leaves a trace of what was detected. That is the only way
+    to tell later whether the detection is improving.
+    """
+    return execute(
+        """
+        INSERT INTO scan_imports
+            (user_id, image_sha256, ocr_engine, detected_service,
+             detected_amount, detected_currency, detected_period,
+             detected_renewal_date, detected_status, fields_found)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        """,
+        (
+            user_id,
+            digest,
+            engine[:60],
+            result.service_name.value,
+            result.monthly_cost.value,
+            result.currency.value,
+            result.period.value,
+            result.renewal_date.value,
+            result.payment_status.value,
+            result.found_count,
+        ),
+    )
+
+
+@main.route("/subscriptions/scan", methods=["GET", "POST"])
+@login_required
+def scan_subscription():
+    """Read a subscription's details out of a screenshot.
+
+    The result is never saved directly. OCR misreads a digit often enough
+    that a wrong amount or renewal date would be worse than no feature at
+    all, so this view ends by rendering the ordinary add form with the fields
+    filled in and every reading labelled with how much to trust it. The
+    existing validation and the existing save path then do their usual work.
+    """
+    ocr_ready, ocr_message = ocr.engine_status(_tesseract_cmd())
+
+    def scan_page(status: int = 200, hint: str | None = None):
+        # Always carry the install instructions when the engine is missing:
+        # saying the feature is off without saying how to turn it on is the
+        # kind of dead end this project's setup pages exist to avoid.
+        if hint is None:
+            hint = "" if ocr_ready else ocr.INSTALL_HINT
+        return (
+            render_template(
+                "scan.html",
+                title="Scan a screenshot",
+                ocr_ready=ocr_ready,
+                ocr_message=ocr_message,
+                install_hint=hint,
+                accept=uploads.ACCEPT_ATTRIBUTE,
+                max_mb=uploads.MAX_UPLOAD_BYTES // (1024 * 1024),
+            ),
+            status,
+        )
+
+    if request.method == "GET":
+        return scan_page()
+
+    if not ocr_ready:
+        flash(ocr_message, "danger")
+        return scan_page(503, hint=ocr.INSTALL_HINT)
+
+    try:
+        image, digest = uploads.load_image(request.files.get("screenshot"))
+    except uploads.UploadRejected as exc:
+        flash(str(exc), "danger")
+        return scan_page(400)
+
+    try:
+        with image:
+            text = ocr.image_to_text(image, _tesseract_cmd())
+    except ocr.OcrUnavailable as exc:
+        flash(str(exc), "danger")
+        return scan_page(503, hint=exc.hint)
+
+    result = extract(text)
+    scan_id = _record_scan(session["user_id"], digest, ocr_message, result)
+
+    if not result.found_anything:
+        flash(
+            "Nothing recognisable was found in that image. The text it did "
+            "read is below — if it looks like nonsense, try a sharper or "
+            "less cropped screenshot.",
+            "warning",
+        )
+        return (
+            render_template(
+                "scan.html",
+                title="Scan a screenshot",
+                ocr_ready=ocr_ready,
+                ocr_message=ocr_message,
+                accept=uploads.ACCEPT_ATTRIBUTE,
+                max_mb=uploads.MAX_UPLOAD_BYTES // (1024 * 1024),
+                scan=result,
+            ),
+            200,
+        )
+
+    previous = fetch_one(
+        """
+        SELECT s.service_name, i.created_at
+        FROM scan_imports i
+        JOIN subscriptions s ON i.subscription_id = s.subscription_id
+        WHERE i.user_id = %s AND i.image_sha256 = %s AND i.accepted = TRUE
+        ORDER BY i.created_at DESC
+        LIMIT 1
+        """,
+        (session["user_id"], digest),
+    )
+    if previous:
+        flash(
+            f"You have scanned this same image before, and saved it as "
+            f"{previous['service_name']}. Saving again will create a second "
+            "subscription.",
+            "warning",
+        )
+
+    categories = get_categories()
+    return render_template(
+        "subscription_form.html",
+        title="Check the scanned details",
+        subscription={
+            "service_name": result.service_name.value or "",
+            "category_id": _category_id_for(result.category_name.value, categories),
+            "monthly_cost": result.monthly_cost.value or "",
+            "renewal_date": result.renewal_date.value,
+            "payment_status": result.payment_status.value or "Active",
+            "notes": "",
+        },
+        categories=categories,
+        form_action=url_for("main.add_subscription"),
+        scan=result,
+        scan_id=scan_id,
+    )
+
+
 # ----------------------------------------------------------------- CRUD
 
 
 @main.route("/subscriptions/add", methods=["GET", "POST"])
 @login_required
 def add_subscription():
+    # Set when this form was filled in by scan_subscription. Carried through
+    # the whole POST, including a failed validation, so a corrected save still
+    # links back to the scan it came from.
+    scan_id = _scan_id_from_form()
+
     if request.method == "POST":
         cleaned, errors = validate_subscription(request.form)
         if errors:
@@ -325,6 +508,7 @@ def add_subscription():
                     title="Add Subscription",
                     subscription=cleaned,
                     categories=get_categories(),
+                    scan_id=scan_id,
                 ),
                 400,
             )
@@ -350,6 +534,11 @@ def add_subscription():
                     cleaned["notes"],
                 ),
             )
+            # Captured here, not read later: lastrowid changes with the
+            # very next INSERT, so after the payment row it would be the
+            # payment id.
+            subscription_id = cursor.lastrowid
+
             cursor.execute(
                 """
                 INSERT INTO payments
@@ -357,12 +546,25 @@ def add_subscription():
                 VALUES (%s, %s, %s, %s)
                 """,
                 (
-                    cursor.lastrowid,
+                    subscription_id,
                     cleaned["monthly_cost"],
                     date.today(),
                     cleaned["payment_status"],
                 ),
             )
+
+            # Linking the scan is part of the same transaction. If it were a
+            # separate statement afterwards, a failure between the two would
+            # leave a subscription whose origin cannot be traced.
+            if scan_id is not None:
+                cursor.execute(
+                    """
+                    UPDATE scan_imports
+                    SET accepted = TRUE, subscription_id = %s
+                    WHERE scan_id = %s AND user_id = %s
+                    """,
+                    (subscription_id, scan_id, session["user_id"]),
+                )
 
         flash(f"Added {cleaned['service_name']}.", "success")
         return redirect(url_for("main.subscriptions"))
@@ -468,8 +670,16 @@ def healthz():
 
     Reports on the database as well as the process, because a web server that
     answers while its database is unreachable is not actually healthy.
+
+    OCR is reported too, but never affects the status code. Without Tesseract
+    one optional feature is unavailable; the application still works, and a
+    monitor should not page anyone over it.
     """
     ok, message = check_connection()
-    return jsonify(status="ok" if ok else "degraded", database=message), (
-        200 if ok else 503
-    )
+    ocr_ready, ocr_message = ocr.engine_status(_tesseract_cmd())
+    return jsonify(
+        status="ok" if ok else "degraded",
+        database=message,
+        ocr="available" if ocr_ready else "unavailable",
+        ocr_detail=ocr_message,
+    ), (200 if ok else 503)

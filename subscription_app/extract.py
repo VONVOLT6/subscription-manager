@@ -1,0 +1,696 @@
+"""Reading subscription details out of OCR text.
+
+This module is deliberately pure: text in, detected fields out, no OCR engine
+and no database. That is what makes it testable — every case in
+``tests/test_extract.py`` is a real string of the kind Tesseract produces from
+a billing screenshot, and none of them need Tesseract to run.
+
+Nothing here is ever trusted enough to save on its own. Each field carries a
+confidence and the snippet of text it came from, and the review screen shows
+both, so the person can see what was read and what was guessed. OCR misreads
+digits often enough that silently writing a wrong amount or date into
+somebody's spending record would be worse than not having the feature.
+"""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+from dataclasses import dataclass, field
+from datetime import date
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+
+#: Services worth recognising by name, mapped to the category they belong to.
+#: The categories are exactly the five in ``sql/seed.sql`` — a guess outside
+#: that list would match no row, and the select would silently fall back to
+#: its first option, which looks like a bug to the user.
+#:
+#: Each entry is (canonical name, category, aliases). Aliases exist because a
+#: screenshot rarely says the tidy name: Hotstar has been renamed twice, and
+#: Tesseract turns "YouTube" into "YouTuhe" often enough to matter.
+SERVICE_CATALOGUE: tuple[tuple[str, str, tuple[str, ...]], ...] = (
+    ("Netflix", "Entertainment", ("netflix", "netflex", "netfix")),
+    ("Amazon Prime", "Entertainment", ("amazon prime", "prime video", "prime membership")),
+    ("JioHotstar", "Entertainment", ("jiohotstar", "disney+ hotstar", "disney plus hotstar", "hotstar")),
+    ("Disney+", "Entertainment", ("disney+", "disney plus")),
+    ("SonyLIV", "Entertainment", ("sonyliv", "sony liv")),
+    ("ZEE5", "Entertainment", ("zee5", "zee 5")),
+    ("JioCinema", "Entertainment", ("jiocinema", "jio cinema")),
+    ("YouTube Premium", "Entertainment", ("youtube premium", "youtuhe premium", "yt premium")),
+    ("Spotify", "Music", ("spotify", "spotifv")),
+    ("Apple Music", "Music", ("apple music",)),
+    ("YouTube Music", "Music", ("youtube music", "yt music")),
+    ("JioSaavn", "Music", ("jiosaavn", "jio saavn", "saavn")),
+    ("Wynk Music", "Music", ("wynk",)),
+    ("Gaana", "Music", ("gaana",)),
+    ("Xbox Game Pass", "Gaming", ("xbox game pass", "game pass", "xbox gamepass")),
+    ("PlayStation Plus", "Gaming", ("playstation plus", "ps plus")),
+    ("Nintendo Switch Online", "Gaming", ("nintendo switch online", "switch online")),
+    ("Google One", "Productivity", ("google one", "google storage")),
+    ("iCloud+", "Productivity", ("icloud+", "icloud plus", "icloud storage", "icloud")),
+    ("Microsoft 365", "Productivity", ("microsoft 365", "office 365", "ms 365")),
+    ("Adobe Creative Cloud", "Productivity", ("creative cloud", "adobe cc", "adobe")),
+    ("Notion", "Productivity", ("notion",)),
+    ("ChatGPT Plus", "Productivity", ("chatgpt plus", "chatgpt", "openai")),
+    ("Claude Pro", "Productivity", ("claude pro", "claude.ai", "anthropic")),
+    ("GitHub Copilot", "Productivity", ("github copilot", "copilot")),
+    ("Dropbox", "Productivity", ("dropbox",)),
+    ("Canva", "Productivity", ("canva",)),
+    ("Zoom", "Productivity", ("zoom workplace", "zoom pro", "zoom")),
+    ("LinkedIn Premium", "Productivity", ("linkedin premium", "linkedin")),
+    ("Coursera", "Education", ("coursera",)),
+    ("Udemy", "Education", ("udemy",)),
+    ("Unacademy", "Education", ("unacademy",)),
+    ("Duolingo", "Education", ("duolingo", "super duolingo")),
+    ("Skillshare", "Education", ("skillshare",)),
+)
+
+#: The currency the application stores. ``monthly_cost`` is a bare DECIMAL
+#: with no currency column, and every template prints "Rs.", so an amount in
+#: any other currency has to be flagged rather than quietly recorded as rupees.
+APP_CURRENCY = "INR"
+
+_CURRENCY_SYMBOLS: dict[str, str] = {
+    "₹": "INR",  # the rupee sign
+    "rs": "INR",
+    "inr": "INR",
+    "₨": "INR",  # the older Rs ligature
+    "$": "USD",
+    "usd": "USD",
+    "us$": "USD",
+    "€": "EUR",
+    "eur": "EUR",
+    "£": "GBP",
+    "gbp": "GBP",
+    "¥": "JPY",
+    "aed": "AED",
+}
+
+#: How each period reads in a sentence. Without this the warning came out as
+#: "1,499 per yearly", which is the kind of wording that makes a person trust
+#: the number less than they should.
+_PERIOD_NOUNS: dict[str, str] = {
+    "monthly": "month",
+    "yearly": "year",
+    "quarterly": "quarter",
+    "half-yearly": "six months",
+    "weekly": "week",
+}
+
+#: How many months one billing period covers. The subscriptions table stores a
+#: monthly cost, so an annual price has to be divided before it is comparable
+#: with everything else on the dashboard.
+_PERIOD_MONTHS: dict[str, Decimal] = {
+    "monthly": Decimal(1),
+    "yearly": Decimal(12),
+    "quarterly": Decimal(3),
+    "half-yearly": Decimal(6),
+    "weekly": Decimal("0.230137"),  # 7 / 30.4375 days
+}
+
+_PERIOD_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    (
+        "yearly",
+        re.compile(
+            r"(?:/\s*|per\s+|a\s+|every\s+)(?:year|yr|annum)\b|\byearly\b"
+            r"|\bannual(?:ly)?\b|\bp\.\s?a\.|\b12\s*months?\b",
+            re.I,
+        ),
+    ),
+    (
+        "half-yearly",
+        re.compile(
+            r"\bhalf[-\s]?year(?:ly)?\b|\bevery\s+6\s+months?\b|\b6\s*months?\b"
+            r"|\bsemi[-\s]?annual(?:ly)?\b",
+            re.I,
+        ),
+    ),
+    (
+        "quarterly",
+        re.compile(r"\bquarter(?:ly)?\b|\bevery\s+3\s+months?\b|\b3\s*months?\b", re.I),
+    ),
+    ("weekly", re.compile(r"(?:/\s*|per\s+|a\s+|every\s+)week\b|\bweekly\b|/\s*wk\b", re.I)),
+    ("monthly", re.compile(r"(?:/\s*|per\s+|a\s+|every\s+)(?:month|mo|mth)\b|\bmonthly\b", re.I)),
+)
+
+#: Phrases meaning "this date is the next charge". Scored up, because a
+#: billing page usually shows the last payment too, and picking that one would
+#: put a renewal date in the past on every import.
+_FUTURE_DATE_KEYWORDS = (
+    "next billing", "next bill", "next payment", "next charge", "next invoice",
+    "next renewal", "renews on", "renews", "renewal date", "renewal on",
+    "auto-renews", "auto renews", "will be charged", "due on", "due date",
+    "expires on", "expires", "expiry", "valid till", "valid until",
+    "membership ends", "plan ends", "ends on",
+)
+
+#: Phrases meaning "this date is in the past". Scored down hard.
+_PAST_DATE_KEYWORDS = (
+    "last payment", "last billed", "last charged", "paid on", "payment date",
+    "purchased on", "purchase date", "started on", "start date", "member since",
+    "subscribed on", "ordered on", "invoice date", "billed on", "joined",
+    "transaction date", "debited on", "date of payment",
+)
+
+_STATUS_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    (
+        "Cancelled",
+        re.compile(
+            r"\bcancell?ed\b|\bcancel(?:lation)?\s+(?:confirmed|complete)"
+            r"|\bwill\s+not\s+renew\b|\bauto[-\s]?renew\s+(?:is\s+)?off\b",
+            re.I,
+        ),
+    ),
+    (
+        "Expired",
+        re.compile(
+            r"\bexpired\b|\blapsed\b|\bno\s+longer\s+active\b"
+            r"|\bpayment\s+failed\b|\bended\b",
+            re.I,
+        ),
+    ),
+    (
+        "Active",
+        re.compile(
+            r"\bactive\b|\bcurrent\s+plan\b|\bauto[-\s]?renew\s+(?:is\s+)?on\b", re.I
+        ),
+    ),
+)
+
+_MONTHS = {
+    "jan": 1, "january": 1, "feb": 2, "february": 2, "febuary": 2,
+    "mar": 3, "march": 3, "apr": 4, "april": 4, "may": 5,
+    "jun": 6, "june": 6, "jul": 7, "july": 7, "aug": 8, "august": 8,
+    "sep": 9, "sept": 9, "september": 9, "oct": 10, "october": 10,
+    "nov": 11, "november": 11, "dec": 12, "december": 12,
+}
+
+_MONTH_NAMES = "|".join(sorted(_MONTHS, key=len, reverse=True))
+
+#: 15 December 2026, 15th Dec, 2026, 3 Dec 26
+_DATE_DMY_TEXT = re.compile(
+    rf"\b(\d{{1,2}})(?:st|nd|rd|th)?\s+({_MONTH_NAMES})\.?,?\s+(\d{{2,4}})\b", re.I
+)
+#: December 15, 2026, Dec 4 2026
+_DATE_MDY_TEXT = re.compile(
+    rf"\b({_MONTH_NAMES})\.?\s+(\d{{1,2}})(?:st|nd|rd|th)?,?\s+(\d{{2,4}})\b", re.I
+)
+#: 2026-12-15
+_DATE_ISO = re.compile(r"\b(\d{4})-(\d{1,2})-(\d{1,2})\b")
+#: 15/12/2026, 15-12-26, 15.12.2026
+_DATE_NUMERIC = re.compile(r"\b(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{2,4})\b")
+
+#: A money amount written symbol-first, as nearly all of them are.
+_AMOUNT_BEFORE = re.compile(
+    r"(₹|₨|\$|€|£|¥|Rs\.?|INR|USD|US\$|EUR|GBP|AED)\s*"
+    r"([0-9OolI][0-9OolI,. ]{0,12}[0-9OolI]|[0-9OolI])",
+    re.I,
+)
+#: ...and code-last, as bank messages sometimes write it.
+_AMOUNT_AFTER = re.compile(
+    r"([0-9OolI][0-9OolI,.]{0,12}[0-9OolI]|[0-9OolI])\s*"
+    r"(₹|₨|\$|€|£|¥|Rs\.?|INR|USD|EUR|GBP|AED)\b",
+    re.I,
+)
+#: A bare number sitting next to a word that means "this is the price". Used
+#: only when no currency was found at all, and scored low accordingly.
+_AMOUNT_LABELLED = re.compile(
+    r"\b(?:amount|total|price|cost|charged|payable|debited|paid|plan|bill)\b"
+    r"[^0-9\n]{0,20}([0-9][0-9,.]{0,12}[0-9]|[0-9])",
+    re.I,
+)
+
+_NOISE_LINE = re.compile(r"^[^A-Za-z0-9]*$")
+
+
+@dataclass(frozen=True)
+class Field:
+    """One detected value, with how much it should be trusted.
+
+    ``confidence`` is a rule-based score, not a probability: it records which
+    rule matched, so the review screen can sort solid readings from shaky
+    ones. A dictionary hit on a known service name scores high; a number
+    picked up only because it sat next to the word "total" scores low.
+    """
+
+    value: object | None = None
+    confidence: int = 0
+    evidence: str = ""
+
+    @property
+    def found(self) -> bool:
+        return self.value is not None
+
+    @property
+    def level(self) -> str:
+        """A word for the confidence, for the template to style."""
+        if not self.found:
+            return "none"
+        if self.confidence >= 80:
+            return "high"
+        if self.confidence >= 55:
+            return "medium"
+        return "low"
+
+
+@dataclass
+class ScanResult:
+    """Everything read from one screenshot."""
+
+    service_name: Field = field(default_factory=Field)
+    monthly_cost: Field = field(default_factory=Field)
+    currency: Field = field(default_factory=Field)
+    period: Field = field(default_factory=Field)
+    renewal_date: Field = field(default_factory=Field)
+    category_name: Field = field(default_factory=Field)
+    payment_status: Field = field(default_factory=Field)
+    #: Things the person must check before saving, in plain language.
+    warnings: list[str] = field(default_factory=list)
+    text: str = ""
+
+    @property
+    def fields(self) -> dict[str, Field]:
+        return {
+            "service_name": self.service_name,
+            "monthly_cost": self.monthly_cost,
+            "renewal_date": self.renewal_date,
+            "category_name": self.category_name,
+        }
+
+    @property
+    def found_count(self) -> int:
+        return sum(1 for value in self.fields.values() if value.found)
+
+    @property
+    def found_anything(self) -> bool:
+        return self.found_count > 0
+
+    @property
+    def needs_attention(self) -> bool:
+        """True when something was read, but not confidently."""
+        return bool(self.warnings) or any(
+            value.found and value.confidence < 80 for value in self.fields.values()
+        )
+
+
+def extract(text: str, today: date | None = None) -> ScanResult:
+    """Read subscription details out of OCR text.
+
+    Args:
+        text: whatever the OCR engine produced, newlines and all.
+        today: overridable so "is this date in the past" can be tested on a
+            fixed day rather than only on the day the test happens to run.
+
+    Returns:
+        A :class:`ScanResult`. Fields that could not be read are left empty
+        rather than filled with a guess.
+    """
+    today = today or date.today()
+    cleaned = _normalise(text)
+    result = ScanResult(text=cleaned.strip())
+
+    if not cleaned.strip():
+        result.warnings.append(
+            "No text could be read from that image. A sharper or larger "
+            "screenshot usually works better."
+        )
+        return result
+
+    result.service_name, result.category_name = _find_service(cleaned)
+    amount, currency, period = _find_money(cleaned)
+    result.currency = currency
+    result.period = period
+    result.renewal_date = _find_renewal_date(cleaned, today)
+    result.payment_status = _find_status(cleaned)
+    result.monthly_cost = _to_monthly(amount, period, result.warnings)
+
+    _add_warnings(result, today)
+    return result
+
+
+# ------------------------------------------------------------------- text
+
+
+def _normalise(text: str) -> str:
+    """Tidy OCR output without changing what it says.
+
+    Compatibility normalisation folds the full-width and ligature characters
+    Tesseract sometimes emits; the rest collapses runs of spaces so the
+    keyword searches below do not have to allow for them. Newlines are kept,
+    because which line a date sits on is evidence about what it means.
+    """
+    text = unicodedata.normalize("NFKC", text)
+    text = text.replace("–", "-").replace("—", "-").replace("−", "-")
+    text = re.sub(r"[ \t ]+", " ", text)
+    return "\n".join(line.strip() for line in text.splitlines())
+
+
+def _repair_digits(token: str) -> str:
+    """Repair letters that OCR substitutes for digits inside a number.
+
+    Only applied to a token already believed to be a number, and only for the
+    unambiguous confusions. A broader table would start "correcting" real text.
+    """
+    for wrong, right in (("O", "0"), ("o", "0"), ("l", "1"), ("I", "1"), ("|", "1")):
+        token = token.replace(wrong, right)
+    return token
+
+
+# ---------------------------------------------------------------- service
+
+
+def _find_service(text: str) -> tuple[Field, Field]:
+    """Match the text against the known-services list, else guess a line."""
+    lowered = text.lower()
+    best: tuple[int, str, str, str] | None = None
+
+    for canonical, category, aliases in SERVICE_CATALOGUE:
+        for alias in aliases:
+            if alias not in lowered:
+                continue
+            # A longer alias is the more specific match, so "disney+ hotstar"
+            # wins over "hotstar" and "youtube music" over "youtube".
+            candidate = (len(alias), canonical, category, alias)
+            if best is None or candidate[0] > best[0]:
+                best = candidate
+            break
+
+    if best is not None:
+        _, canonical, category, alias = best
+        return (
+            Field(canonical, 92, f"found {alias!r} in the text"),
+            Field(category, 88, f"{canonical} is usually {category.lower()}"),
+        )
+
+    guess = _guess_service_line(text)
+    if guess:
+        return (
+            Field(guess, 40, "not a service this app knows, so this is a guess"),
+            Field(),
+        )
+    return Field(), Field()
+
+
+def _guess_service_line(text: str) -> str | None:
+    """Fall back to the first line that reads like a product name.
+
+    Billing screenshots lead with the name, so the earliest short line with no
+    price, date or boilerplate in it is the best guess available. It is
+    returned at low confidence and labelled as a guess in the UI.
+    """
+    skip = re.compile(
+        r"\d|invoice|receipt|payment|subscription|billing|total|amount|"
+        r"thank|order|email|@|http|account|plan details|manage",
+        re.I,
+    )
+    for line in text.splitlines():
+        if _NOISE_LINE.match(line) or not 3 <= len(line) <= 40:
+            continue
+        if skip.search(line):
+            continue
+        if not 1 <= len(line.split()) <= 5:
+            continue
+        # Mostly letters, with at least one real word. Without this, OCR
+        # punctuation noise from an unreadable image gets offered as a
+        # service name, which also hides the "nothing was found" message.
+        if not re.search(r"[A-Za-z]{3,}", line):
+            continue
+        dense = line.replace(" ", "")
+        letters = sum(1 for character in dense if character.isalpha())
+        if letters / max(len(dense), 1) < 0.6:
+            continue
+        return line.strip(" :-|")[:100]
+    return None
+
+
+# ------------------------------------------------------------------ money
+
+
+def _find_money(text: str) -> tuple[Field, Field, Field]:
+    """Find the price, its currency and its billing period.
+
+    The amount is returned as printed, not converted. Converting to a monthly
+    figure happens in :func:`_to_monthly`, so the warning about it can quote
+    both numbers.
+    """
+    candidates: list[tuple[int, Decimal, str, str, str]] = []
+
+    for pattern, symbol_first in ((_AMOUNT_BEFORE, True), (_AMOUNT_AFTER, False)):
+        for match in pattern.finditer(text):
+            symbol = match.group(1 if symbol_first else 2)
+            amount = _parse_amount(match.group(2 if symbol_first else 1))
+            if amount is None:
+                continue
+            currency = _CURRENCY_SYMBOLS.get(symbol.lower().rstrip("."), "")
+            if not currency:
+                continue
+            line = _line_containing(text, match.start())
+            # A price stated with its period ("₹649/month") is almost
+            # certainly the subscription price, rather than a total paid or a
+            # tax line that happens to sit nearby.
+            score = 88 if _period_in(line) else 80
+            candidates.append((score, amount, currency, line, match.group(0)))
+
+    if not candidates:
+        for match in _AMOUNT_LABELLED.finditer(text):
+            amount = _parse_amount(match.group(1))
+            if amount is not None:
+                line = _line_containing(text, match.start())
+                candidates.append((55, amount, "", line, match.group(0)))
+
+    if not candidates:
+        return Field(), Field(), _find_period(text, "")
+
+    score, amount, currency, line, evidence = max(candidates, key=lambda item: item[0])
+    return (
+        Field(amount, score, evidence.strip()),
+        Field(currency or None, score if currency else 0, evidence.strip()),
+        _find_period(text, line),
+    )
+
+
+def _parse_amount(raw: str) -> Decimal | None:
+    """Turn a printed amount into a Decimal, or None if it is not one.
+
+    Decimal throughout, matching ``validators._money``: the column is
+    DECIMAL(10,2) and binary floats cannot hold 0.1 exactly, so a total summed
+    from floats drifts away from the one MySQL reports.
+    """
+    token = _repair_digits(raw).replace(" ", "")
+    if not any(character.isdigit() for character in token):
+        return None
+
+    # Both Indian and Western grouping use commas, and no billing page writes
+    # "1,50" for one and a half, so a comma is always a separator here.
+    token = token.replace(",", "")
+    if token.count(".") > 1:
+        # "1.499.00" — the last dot is the decimal point.
+        head, _, tail = token.rpartition(".")
+        token = head.replace(".", "") + "." + tail
+
+    try:
+        amount = Decimal(token)
+    except (InvalidOperation, ValueError):
+        return None
+
+    if not amount.is_finite() or amount <= 0 or amount > Decimal("1000000"):
+        return None
+    # More than two decimal places is a misread, not a price.
+    if amount.as_tuple().exponent < -2:
+        return None
+    return amount
+
+
+def _find_period(text: str, price_line: str) -> Field:
+    """Work out the billing period, preferring the price's own line."""
+    for source, score in ((price_line, 88), (text, 78)):
+        name = _period_in(source)
+        if name:
+            return Field(name, score, _snippet(source))
+    return Field("monthly", 45, "no billing period in the text, so assumed monthly")
+
+
+def _period_in(source: str) -> str | None:
+    for name, pattern in _PERIOD_PATTERNS:
+        if pattern.search(source):
+            return name
+    return None
+
+
+def _to_monthly(amount: Field, period: Field, warnings: list[str]) -> Field:
+    """Convert a price for any period into the monthly cost the table stores."""
+    if not amount.found:
+        return Field()
+
+    printed: Decimal = amount.value  # type: ignore[assignment]
+    months = _PERIOD_MONTHS.get(str(period.value), Decimal(1))
+    if months == 1:
+        return Field(printed, amount.confidence, amount.evidence)
+
+    monthly = (printed / months).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    noun = _PERIOD_NOUNS.get(str(period.value), str(period.value))
+    warnings.append(
+        f"The price reads as {printed:,} per {noun}, so the monthly cost is "
+        f"{monthly:,}. Change it if that is wrong."
+    )
+    # Converted, so one step further removed from what was printed.
+    return Field(monthly, max(amount.confidence - 10, 10), amount.evidence)
+
+
+# ------------------------------------------------------------------- date
+
+
+def _find_renewal_date(text: str, today: date) -> Field:
+    """Pick the date most likely to be the next renewal.
+
+    A billing page usually shows several dates — when you joined, when you
+    last paid, when you next pay. Choosing by position would get this wrong
+    most of the time, so candidates are scored by the words around them.
+    """
+    candidates: list[tuple[int, date, str]] = []
+
+    for parsed, position, evidence, ambiguous in _date_candidates(text):
+        line = _line_containing(text, position).lower()
+        before = text[max(0, position - 70) : position].lower()
+        context = f"{before} {line}"
+
+        score = 60
+        if any(keyword in context for keyword in _FUTURE_DATE_KEYWORDS):
+            score = 92
+        elif any(keyword in context for keyword in _PAST_DATE_KEYWORDS):
+            score = 15
+        if ambiguous:
+            score -= 25
+        # A renewal is in the future. A past date can still be right for an
+        # expired subscription, so it is penalised rather than discarded.
+        if parsed < today:
+            score -= 20
+        candidates.append((score, parsed, evidence))
+
+    if not candidates:
+        return Field()
+
+    # Ties break towards the later date, which for two equally-labelled dates
+    # is the next charge rather than the last one.
+    score, parsed, evidence = max(candidates, key=lambda item: (item[0], item[1]))
+    return Field(parsed, max(score, 10), evidence)
+
+
+def _date_candidates(text: str):
+    """Yield every date in the text as (date, position, evidence, ambiguous)."""
+    for match in _DATE_ISO.finditer(text):
+        year, month, day = (int(group) for group in match.groups())
+        parsed = _safe_date(year, month, day)
+        if parsed:
+            yield parsed, match.start(), match.group(0), False
+
+    for match in _DATE_DMY_TEXT.finditer(text):
+        day, month_name, year = match.groups()
+        parsed = _safe_date(_expand_year(year), _MONTHS[month_name.lower()], int(day))
+        if parsed:
+            yield parsed, match.start(), match.group(0), False
+
+    for match in _DATE_MDY_TEXT.finditer(text):
+        month_name, day, year = match.groups()
+        parsed = _safe_date(_expand_year(year), _MONTHS[month_name.lower()], int(day))
+        if parsed:
+            yield parsed, match.start(), match.group(0), False
+
+    for match in _DATE_NUMERIC.finditer(text):
+        first, second = int(match.group(1)), int(match.group(2))
+        year = _expand_year(match.group(3))
+        # Day first, which is how dates are written in India and on most
+        # non-US billing pages. When both numbers could be a month, the
+        # reading is genuinely ambiguous and is flagged as such.
+        ambiguous = first <= 12 and second <= 12 and first != second
+        parsed = _safe_date(year, second, first)
+        if parsed is None:
+            parsed = _safe_date(year, first, second)  # month first
+            ambiguous = False
+        if parsed:
+            yield parsed, match.start(), match.group(0), ambiguous
+
+
+def _expand_year(raw: str) -> int:
+    """Expand a two-digit year. 26 means 2026, not 1926."""
+    value = int(raw)
+    return 2000 + value if value < 100 else value
+
+
+def _safe_date(year: int, month: int, day: int) -> date | None:
+    if not 2000 <= year <= 2100:
+        return None
+    try:
+        return date(year, month, day)
+    except ValueError:
+        return None
+
+
+# ----------------------------------------------------------------- status
+
+
+def _find_status(text: str) -> Field:
+    """Read the subscription's state, if the screenshot says it.
+
+    Order matters: a cancellation notice usually contains the word "active"
+    as well ("active until 3 Dec"), so cancelled is tested first.
+    """
+    for status, pattern in _STATUS_PATTERNS:
+        match = pattern.search(text)
+        if match:
+            return Field(status, 82 if status != "Active" else 70, match.group(0))
+    # Not found, rather than assumed Active. The form still defaults to
+    # Active; counting an assumption as a detection would overstate how much
+    # the scan actually read, and did hide the "nothing found" case entirely.
+    return Field()
+
+
+# --------------------------------------------------------------- warnings
+
+
+def _add_warnings(result: ScanResult, today: date) -> None:
+    """Spell out everything the person should check before saving."""
+    currency = result.currency.value
+    if currency and currency != APP_CURRENCY:
+        result.warnings.append(
+            f"The amount is in {currency}, but this app records costs in "
+            "rupees. Convert it before saving, or the totals will be wrong."
+        )
+
+    if result.renewal_date.found:
+        renewal: date = result.renewal_date.value  # type: ignore[assignment]
+        if renewal < today:
+            result.warnings.append(
+                f"{renewal:%d %b %Y} has already passed, so it may be the "
+                "last payment rather than the next one."
+            )
+        elif (renewal - today).days > 400:
+            result.warnings.append(
+                f"{renewal:%d %b %Y} is more than a year away, which is "
+                "unusual for a renewal date."
+            )
+    else:
+        result.warnings.append("No renewal date was found, so please pick one.")
+
+    if not result.monthly_cost.found:
+        result.warnings.append("No price was found, so please type the monthly cost.")
+
+    if result.service_name.found and result.service_name.confidence < 55:
+        result.warnings.append(
+            "The service name is a guess taken from the text, not a service "
+            f"this app knows. Check that {result.service_name.value!r} is right."
+        )
+
+
+# ------------------------------------------------------------------ utils
+
+
+def _line_containing(text: str, position: int) -> str:
+    start = text.rfind("\n", 0, position) + 1
+    end = text.find("\n", position)
+    return text[start : end if end != -1 else len(text)]
+
+
+def _snippet(source: str, limit: int = 60) -> str:
+    collapsed = " ".join(source.split())
+    return collapsed[:limit] + ("…" if len(collapsed) > limit else "")

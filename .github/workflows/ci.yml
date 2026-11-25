@@ -22,6 +22,15 @@ jobs:
           python-version: ${{ matrix.python-version }}
           cache: pip
 
+      # Tesseract is a separate program, not a pip package. Without it the
+      # end-to-end OCR tests skip themselves, so CI would pass while the only
+      # test that proves the engine works never ran. fonts-dejavu-core gives
+      # that test a TrueType font to render its sample screenshots with.
+      - name: Install Tesseract
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends tesseract-ocr fonts-dejavu-core
+
       - name: Install dependencies
         run: pip install -r requirements-dev.txt
 

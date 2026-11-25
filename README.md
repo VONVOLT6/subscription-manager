@@ -4,7 +4,7 @@ Track what you're subscribed to, what it costs per month, and what renews next.
 Flask, MySQL, and server-rendered HTML — no JavaScript framework.
 
 Built for a DBMS lab, then hardened: CSRF protection, input validation, a
-one-command setup, and 90 tests.
+one-command setup, and 205 tests.
 
 ---
 
@@ -66,6 +66,12 @@ to run, not a stack trace.
   renewing within seven days, plus spending by category.
 - **Subscriptions** — add, edit, delete, and filter by name, category and
   status at once. Filters live in the URL, so a filtered view is bookmarkable.
+- **Scan a screenshot** — upload a picture of a billing page, a payment email
+  or a bank message, and it reads the service, price, billing period and
+  renewal date out of it with Tesseract OCR. An annual price is converted to a
+  monthly one. Nothing is saved automatically: you get the add form filled in,
+  with each reading marked certain, likely or a guess, and the text it read
+  shown underneath. See [Screenshot scanning](#screenshot-scanning).
 - **Analytics** — spend by category, status breakdown, and a six-month renewal
   trend.
 - **Renewal state** — overdue, due soon, or on track, computed from today.
@@ -79,12 +85,13 @@ to run, not a stack trace.
 
 ## The database
 
-Four tables, third normal form.
+Five tables, third normal form.
 
 ```
 users ──< subscriptions >── categories
-              │
-              └──< payments
+    │          │    │
+    │          │    └──< payments
+    └──< scan_imports ───┘
 ```
 
 - `users` — credentials, with a unique constraint on both username and email.
@@ -93,6 +100,17 @@ users ──< subscriptions >── categories
 - `subscriptions` — the main entity. `ON DELETE CASCADE` from `users`, a
   `CHECK (monthly_cost >= 0)`, and an `ENUM` on payment status.
 - `payments` — history per subscription, cascading from it.
+- `scan_imports` — one row per screenshot scanned, whether or not it became a
+  subscription. `ON DELETE SET NULL` on the subscription rather than `CASCADE`:
+  deleting a subscription should not erase the record of where its numbers came
+  from. It keeps the detected values and a SHA-256 of the image, and
+  deliberately neither the image nor the OCR text — a billing screenshot
+  carries card digits, addresses and email addresses the application has no
+  need for once the fields are read.
+
+A database created before this table existed needs
+`sql/migrations/001_add_scan_imports.sql`. `manage.py doctor` says so if it is
+missing.
 
 Plus three indexes on the foreign keys and the renewal date, and two views
 (`view_user_monthly_spending`, `view_upcoming_renewals`) that encapsulate the
@@ -100,6 +118,109 @@ aggregate queries the dashboard needs.
 
 `sql/sample_queries.sql` holds the JOIN, GROUP BY and aggregate queries the lab
 asked to demonstrate, runnable on their own.
+
+---
+
+## Screenshot scanning
+
+Typing a subscription in by hand takes about thirty seconds, most of it copying
+two numbers off a billing page. That is the kind of work a computer should do.
+
+### Setting it up
+
+Tesseract is a separate program, not a Python package, so `pip install` on its
+own is not enough:
+
+```bash
+winget install UB-Mannheim.TesseractOCR
+```
+
+```bash
+brew install tesseract
+```
+
+```bash
+sudo apt install tesseract-ocr
+```
+
+The app looks for it on `PATH` and in the usual install locations. The Windows
+installer does not add itself to `PATH`, so if yours ended up somewhere
+unusual, point `TESSERACT_CMD` in `.env` at the full path of `tesseract.exe`.
+
+**Nothing else breaks without it.** The scan page says what to install and
+links to the manual form, `/healthz` reports OCR separately from the database
+and still returns 200, and `manage.py doctor` warns rather than fails. This is
+one optional feature, not a dependency of the application.
+
+### What it reads
+
+| Field | How |
+|---|---|
+| Service | Matched against about 35 known services, Indian ones included (JioHotstar, SonyLIV, JioSaavn). Otherwise the most likely line, marked as a guess. |
+| Category | Derived from the service, and only ever one of the five seeded categories. |
+| Price | A currency symbol beside a number, in either order. Otherwise a number next to the words "amount" or "total", at lower confidence. |
+| Billing period | Monthly, quarterly, half-yearly, yearly or weekly. An annual price is divided into a monthly one, because that is what the table stores. |
+| Renewal date | Nine formats, from `15 December 2026` to `15.12.26`. |
+| Status | Only when the screenshot says so, such as a cancellation or a failed payment. |
+
+### Why it never saves on its own
+
+OCR gets a digit wrong often enough that an automatic insert would quietly
+corrupt a spending record, and a wrong number that looks deliberate is worse
+than an empty field. So scanning can only ever produce a filled-in form.
+`tests/test_scan_routes.py` asserts that no row reaches `subscriptions` or
+`payments` while a scan runs.
+
+Three judgements the parser has to make, each of which would be a silent bug if
+it simply guessed:
+
+- **Which date.** A billing page shows when you joined, when you last paid and
+  when you next pay. Dates are scored by the words around them — "next billing
+  date" scores high, "last payment" scores low — rather than by position. Get
+  this wrong and every single import lands a renewal date in the past.
+- **Day first or month first.** `03/04/2026` is 3 April read day-first and
+  4 March read month-first. It is read day-first, which is right for India and
+  most non-US billing pages, but the confidence drops and the review screen
+  calls it a guess.
+- **Which currency.** `monthly_cost` has no currency column and every template
+  prints `Rs.`, so `$2.99` saved as it stands would silently become ₹2.99.
+  A non-rupee amount is flagged and left for you to convert.
+
+### Accuracy, honestly
+
+Dark mode mattered more than anything else here. Tesseract is trained on dark
+text on a light page and most phone apps are the opposite, so a dark screenshot
+is inverted before being read. Small images are enlarged, and the EXIF rotation
+is applied — a phone photo is usually stored sideways with a tag saying so, and
+Tesseract ignores the tag.
+
+There is no binarisation and no de-skewing. Both help with photographs of paper
+and hurt on screenshots, which are already sharp, and screenshots are what this
+feature is mostly given.
+
+A screenshot of a billing page reads reliably. A photograph of a screen, at an
+angle, in poor light, often does not — which is why the text it read is always
+shown. A bad scan should be obvious, not mysterious.
+
+### Upload safety
+
+A file upload is the largest attack surface this app has, so the checks sit in
+one module, `subscription_app/uploads.py`, that a view cannot forget to call:
+
+- **Content, not the file name.** The bytes are decoded by Pillow, so a `.png`
+  holding a shell script is refused. A file name is attacker-controlled text
+  and decides nothing.
+- **Pixel count before the decode.** A 2 KB PNG can declare 50,000 x 50,000
+  pixels and cost gigabytes to decompress. The declared size is checked before
+  anything is allocated, and a test replaces `Image.load` with a tripwire so
+  that ordering cannot regress.
+- **Nothing written to disk.** The image is decoded in memory, read and
+  dropped. There is no upload directory to secure, to serve by accident, or to
+  fill up.
+- **The raised body limit applies to one route.** `MAX_CONTENT_LENGTH` is
+  app-wide, so a `before_request` hook holds every other endpoint to 1 MB.
+  Without it, allowing a 10 MB screenshot would let every form in the
+  application accept a 10 MB POST.
 
 ---
 
@@ -133,9 +254,12 @@ pip install -r requirements-dev.txt
 pytest
 ```
 
-90 tests, no MySQL needed — the database module is faked, so the real views,
+205 tests, no MySQL needed — the database module is faked, so the real views,
 validators, templates and CSRF handling are all exercised while only the driver
-is stubbed.
+is stubbed. The OCR tests are the one exception: they render text into an
+image, push it through Tesseract and parse what comes back, so something
+actually proves the engine works rather than only the code around it. They skip
+themselves when Tesseract is absent, and CI installs it so that they do not.
 
 The suite is weighted towards the things that actually go wrong: every
 CSRF path, that a forged delete does nothing, that a filter cannot smuggle SQL
@@ -143,9 +267,13 @@ in, that a rejected form does not discard what was typed, that an empty account
 renders, and that a database outage produces a runnable command rather than a
 traceback.
 
-Two real bugs were found by writing them, both fixed:
-a `NULL` renewal date turned a validation error into a 500, and the
-`add_subscription` failure path had never been exercised at all.
+Real bugs found by writing the tests, all fixed. A `NULL` renewal date turned
+a validation error into a 500. The `add_subscription` failure path had never
+been exercised at all. `/ year` written with a space matched no billing period,
+so annual prices went in unconverted and twelve times too high. An assumed
+status of "Active" counted as a detected field, which left the "nothing
+readable in this image" path unreachable. And the service-name fallback would
+offer OCR punctuation noise as a service name.
 
 ---
 
