@@ -159,6 +159,18 @@ a {
     flex-shrink: 0;
 }
 
+/* A grid column can be narrower than its text. Without these the label ran
+   on into the next link instead of being cut short. */
+.sidebar-nav a {
+    min-width: 0;
+}
+
+.nav-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
 .sidebar-nav a:hover {
     background: rgba(255, 255, 255, 0.04);
     color: var(--text);
@@ -703,16 +715,34 @@ label {
         position: static;
         width: 100%;
         height: auto;
+        gap: 16px;
         border-right: 0;
         border-bottom: 1px solid var(--line);
     }
 
-    .sidebar nav {
+    /* Same selector as the phone rule below, so that rule can override it.
+       This used to be `.sidebar nav`, whose higher specificity silently beat
+       the phone rule: phones got four columns, and the labels overlapped. */
+    .sidebar-nav {
         grid-template-columns: repeat(4, minmax(0, 1fr));
     }
 
-    .sidebar-footer {
-        margin-top: 18px;
+    /* A top bar has no bottom to push the account to, so it becomes one row:
+       who you are on the left, Sign out on the right. */
+    .sidebar-account {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        margin-top: 0;
+    }
+
+    .account-identity {
+        padding: 0 10px;
+    }
+
+    .account-signout {
+        width: auto;
     }
 
     .stats-grid,
@@ -736,7 +766,8 @@ label {
     }
 
     .sidebar-nav {
-        grid-template-columns: 1fr 1fr;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 4px;
     }
 }
 
