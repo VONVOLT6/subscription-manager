@@ -36,14 +36,13 @@ class TestServiceName:
         assert result.service_name.value == "Netflix"
         assert result.service_name.level == "high"
 
-    def test_maps_the_service_to_a_seeded_category(self):
-        # The five categories in seed.sql are the only valid answers; anything
-        # else would match no row and the form would silently pick the first.
-        assert read("Spotify Premium").category_name.value == "Music"
-        assert read("Xbox Game Pass Ultimate").category_name.value == "Gaming"
-        assert read("Coursera Plus").category_name.value == "Education"
-        assert read("Google One 200 GB").category_name.value == "Productivity"
-        assert read("Netflix").category_name.value == "Entertainment"
+    def test_never_fills_a_category(self):
+        # A screenshot never states a category. Mapping Netflix to
+        # "Entertainment" would be filling a field the picture did not hold,
+        # so the result has no category at all.
+        result = read("Netflix\nPremium plan\n₹649/month")
+        assert not hasattr(result, "category_name")
+        assert "category_name" not in result.fields
 
     def test_prefers_the_longer_more_specific_alias(self):
         # "hotstar" alone is also in the catalogue; the longer alias must win.
@@ -53,17 +52,24 @@ class TestServiceName:
     def test_tolerates_a_common_ocr_misread_of_the_name(self):
         assert read("Netflex\n₹649 per month").service_name.value == "Netflix"
 
-    def test_guesses_a_line_for_an_unknown_service(self):
+    def test_leaves_an_unrecognised_service_empty_rather_than_guessing(self):
+        # The old fallback picked "the line that looks like a name", which on
+        # a real page picked headings like "Your plan". An empty field the
+        # person can see beats a confident-looking wrong one.
         result = read("Zorblat Cloud\nSubscription renews 3 Dec 2026\n₹199/month")
-        assert result.service_name.value == "Zorblat Cloud"
-        # Low confidence, and a warning, because this is a guess from layout.
-        assert result.service_name.level == "low"
-        assert any("guess" in w for w in result.warnings)
+        assert not result.service_name.found
+        assert any("left for you to type" in w for w in result.warnings)
+        # The rest of the picture is still read.
+        assert result.monthly_cost.value == Decimal("199")
+        assert result.renewal_date.value == date(2026, 12, 3)
+
+    def test_a_heading_is_never_taken_for_the_name(self):
+        result = read("Your plan\nPremium Individual\n₹119.00 / month")
+        assert not result.service_name.found
 
     def test_leaves_the_name_empty_when_there_is_no_candidate(self):
         result = read("₹199/month\nnext billing date 03/12/2026")
         assert not result.service_name.found
-        assert not result.category_name.found
 
 
 # ------------------------------------------------------------------ money
@@ -160,10 +166,15 @@ class TestBillingPeriod:
         result = read("SonyLIV\nRs. 699 quarterly\nrenews 1 Feb 2027")
         assert result.monthly_cost.value == Decimal("233.00")
 
-    def test_assumes_monthly_when_the_period_is_absent(self):
+    def test_does_not_assume_a_period_that_is_not_shown(self):
+        # The price is in the picture, so it is entered — exactly as printed.
+        # The period is not, so it is not reported, nothing is converted, and
+        # the person is told the price may not be monthly.
         result = read("Netflix\n₹649\nNext billing date 15 Dec 2026")
-        assert result.period.value == "monthly"
-        assert result.period.level == "low"
+        assert not result.period.found
+        assert result.monthly_cost.value == Decimal("649")
+        assert result.monthly_cost.level != "high"
+        assert any("does not say how often" in w for w in result.warnings)
 
 
 # ------------------------------------------------------------------- dates
@@ -235,6 +246,33 @@ class TestRenewalDate:
     def test_ignores_a_nonsense_date(self):
         assert not read("Renews on 45/99/2026").renewal_date.found
 
+    def test_never_offers_a_past_payment_date_as_the_renewal(self):
+        # Only the last payment is shown. Filling it in would put a renewal
+        # date in the past and call it a reading; it is named instead.
+        result = read("Spotify\n₹119/month\nLast payment 3 November 2026")
+        assert not result.renewal_date.found
+        assert any("past payment (03 Nov 2026)" in w for w in result.warnings)
+
+    def test_leaves_an_unlabelled_date_for_the_person(self):
+        # The date is in the picture, but nothing says what it is — it could
+        # just as easily be the date of a charge already made.
+        result = read("Netflix\n₹649/month\n15 December 2026")
+        assert not result.renewal_date.found
+        assert any(
+            "15 Dec 2026" in w and "nothing says it is the renewal date" in w
+            for w in result.warnings
+        )
+
+    def test_an_upcoming_debit_counts_as_the_renewal(self):
+        # "debited" marks a past charge, but "will be debited" is a future one,
+        # and has to be recognised as such before the past check runs.
+        result = read("Netflix ₹649/month\nWill be debited on 15 Dec 2026")
+        assert result.renewal_date.value == date(2026, 12, 15)
+
+    def test_says_how_an_ambiguous_date_was_read(self):
+        result = read("Netflix\n₹649/month\nNext billing date 03/04/2026")
+        assert any("day-first" in w and "03 April 2026" in w for w in result.warnings)
+
 
 # ------------------------------------------------------------------ status
 
@@ -273,12 +311,12 @@ class TestRealScreenshots:
         )
         result = read(text)
         assert result.service_name.value == "Netflix"
-        assert result.category_name.value == "Entertainment"
         assert result.monthly_cost.value == Decimal("649")
         assert result.renewal_date.value == date(2026, 12, 15)
+        # The page states no status, so none is claimed; three of three fields
+        # a picture can hold were read.
         assert not result.payment_status.found
-        # Four of four: the page never states a status, so none is claimed.
-        assert result.found_count == 4
+        assert result.found_count == 3
 
     def test_spotify_plan_page(self):
         text = (
@@ -308,8 +346,9 @@ class TestRealScreenshots:
         assert result.renewal_date.value == date(2027, 1, 20)
 
     def test_bank_debit_message(self):
-        # A bank message dates the charge that already happened, so the date
-        # is in the past and must be flagged rather than used as a renewal.
+        # A bank message dates the charge that already happened. That is not
+        # the renewal date, so it is not filled in — but it is named, so the
+        # person can see it and work the renewal out themselves.
         text = (
             "INR 649.00 debited from A/c XX4242 on 15-11-2026 to NETFLIX.\n"
             "Not you? Call 1800123456\n"
@@ -317,7 +356,8 @@ class TestRealScreenshots:
         result = read(text)
         assert result.service_name.value == "Netflix"
         assert result.monthly_cost.value == Decimal("649.00")
-        assert any("already passed" in w for w in result.warnings)
+        assert not result.renewal_date.found
+        assert any("past payment (15 Nov 2026)" in w for w in result.warnings)
 
     def test_dark_mode_google_one_in_dollars(self):
         text = (
@@ -328,7 +368,6 @@ class TestRealScreenshots:
         )
         result = read(text)
         assert result.service_name.value == "Google One"
-        assert result.category_name.value == "Productivity"
         assert result.renewal_date.value == date(2026, 12, 4)
         assert any("USD" in w for w in result.warnings)
         assert result.needs_attention

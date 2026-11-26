@@ -317,21 +317,6 @@ def _tesseract_cmd() -> str:
     return current_app.config.get("TESSERACT_CMD", "")
 
 
-def _category_id_for(name: str | None, categories: list[dict]) -> int | None:
-    """Map a detected category name onto a real row id.
-
-    Returns None when there is no match, so the form falls back to its first
-    option rather than selecting a category that does not exist.
-    """
-    if not name:
-        return None
-    wanted = name.strip().lower()
-    for category in categories:
-        if category["category_name"].strip().lower() == wanted:
-            return category["category_id"]
-    return None
-
-
 def _scan_id_from_form() -> int | None:
     """Read the scan this form came from, if any.
 
@@ -467,19 +452,22 @@ def scan_subscription():
             "warning",
         )
 
-    categories = get_categories()
+    # Only what was read from the image. Category is never in a picture, and
+    # a status only sometimes is, so both are left unset and the form shows
+    # an empty "Choose" option the person has to answer — rather than a
+    # pre-selected value that looks as though the scan read it.
     return render_template(
         "subscription_form.html",
         title="Check the scanned details",
         subscription={
             "service_name": result.service_name.value or "",
-            "category_id": _category_id_for(result.category_name.value, categories),
+            "category_id": None,
             "monthly_cost": result.monthly_cost.value or "",
             "renewal_date": result.renewal_date.value,
-            "payment_status": result.payment_status.value or "Active",
+            "payment_status": result.payment_status.value or "",
             "notes": "",
         },
-        categories=categories,
+        categories=get_categories(),
         form_action=url_for("main.add_subscription"),
         scan=result,
         scan_id=scan_id,

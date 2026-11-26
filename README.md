@@ -4,7 +4,7 @@ Track what you're subscribed to, what it costs per month, and what renews next.
 Flask, MySQL, and server-rendered HTML — no JavaScript framework.
 
 Built for a DBMS lab, then hardened: CSRF protection, input validation, a
-one-command setup, and 205 tests.
+one-command setup, and 213 tests.
 
 ---
 
@@ -154,14 +154,18 @@ one optional feature, not a dependency of the application.
 
 ### What it reads
 
+**A field is filled in only when its value is in the picture.** Anything the
+picture does not show is left empty for you, rather than filled with a
+sensible-looking default that reads as though the scan found it.
+
 | Field | How |
 |---|---|
-| Service | Matched against about 35 known services, Indian ones included (JioHotstar, SonyLIV, JioSaavn). Otherwise the most likely line, marked as a guess. |
-| Category | Derived from the service, and only ever one of the five seeded categories. |
+| Service | Only when one of about 35 known services is named in the picture, Indian ones included (JioHotstar, SonyLIV, JioSaavn). An unrecognised name is left for you to type, never guessed from the layout. |
+| Category | Never filled. A screenshot does not state one, so the form shows "Choose a category". |
 | Price | A currency symbol beside a number, in either order. Otherwise a number next to the words "amount" or "total", at lower confidence. |
-| Billing period | Monthly, quarterly, half-yearly, yearly or weekly. An annual price is divided into a monthly one, because that is what the table stores. |
-| Renewal date | Nine formats, from `15 December 2026` to `15.12.26`. |
-| Status | Only when the screenshot says so, such as a cancellation or a failed payment. |
+| Billing period | Only when the picture says how often — monthly, quarterly, half-yearly, yearly or weekly. An annual price is divided into a monthly one, because that is what the table stores. With no period shown, the price goes in exactly as printed and you are told it may not be monthly. |
+| Renewal date | Only a date the picture labels as the next charge: "next billing date", "renews on", "due on", "expires". A past payment or an unlabelled date is named in a warning instead of being filled in. Nine formats, from `15 December 2026` to `15.12.26`. |
+| Status | Only when the screenshot says so, such as a cancellation or a failed payment. Otherwise the form shows "Choose a status". |
 
 ### Why it never saves on its own
 
@@ -175,9 +179,10 @@ Three judgements the parser has to make, each of which would be a silent bug if
 it simply guessed:
 
 - **Which date.** A billing page shows when you joined, when you last paid and
-  when you next pay. Dates are scored by the words around them — "next billing
-  date" scores high, "last payment" scores low — rather than by position. Get
-  this wrong and every single import lands a renewal date in the past.
+  when you next pay. Only a date the picture itself labels as the next charge
+  is filled in — never one picked by position, never a "last payment" date,
+  and never an unlabelled one, which could as easily be a charge already made.
+  Get this wrong and every import lands a renewal date in the past.
 - **Day first or month first.** `03/04/2026` is 3 April read day-first and
   4 March read month-first. It is read day-first, which is right for India and
   most non-US billing pages, but the confidence drops and the review screen
@@ -254,7 +259,7 @@ pip install -r requirements-dev.txt
 pytest
 ```
 
-205 tests, no MySQL needed — the database module is faked, so the real views,
+213 tests, no MySQL needed — the database module is faked, so the real views,
 validators, templates and CSRF handling are all exercised while only the driver
 is stubbed. The OCR tests are the one exception: they render text into an
 image, push it through Tesseract and parse what comes back, so something

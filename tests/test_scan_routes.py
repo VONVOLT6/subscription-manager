@@ -11,6 +11,7 @@ to the subscriptions table until the person presses save.
 
 from __future__ import annotations
 
+import re
 from datetime import date, datetime
 from io import BytesIO
 
@@ -126,10 +127,47 @@ class TestReviewStep:
         assert 'value="Netflix"' in page
         assert 'value="649"' in page
         assert 'value="2026-12-15"' in page
-        # Entertainment, mapped from the service, is the selected category.
-        assert '<option value="1"\n                        selected' in page.replace(
-            "\r", ""
-        ) or 'value="1"' in page
+
+    def test_selects_nothing_the_picture_did_not_say(
+        self, auth_client, ocr_ready, fake_db
+    ):
+        """Category and status are not in the sample picture, so neither may
+        arrive pre-selected — only the empty "Choose" placeholders.
+
+        (This replaces an earlier assertion that a category *was* selected,
+        written with an `or` that meant it could never fail.)
+        """
+        fake_db.queue([], [], CATEGORIES)
+        page = post_image(auth_client, png()).get_data(as_text=True)
+
+        selected = re.findall(r'<option value="([^"]*)"\s*(?:disabled\s+)?selected', page)
+        assert selected == ["", ""], f"pre-selected options: {selected}"
+        assert "Choose a category" in page
+        assert "Choose a status" in page
+
+    def test_selects_a_status_the_picture_does_state(
+        self, auth_client, monkeypatch, fake_db
+    ):
+        monkeypatch.setattr(ocr, "engine_status", lambda _="": (True, "Tesseract (test)"))
+        monkeypatch.setattr(
+            ocr,
+            "image_to_text",
+            lambda *a, **k: "Your Netflix membership is cancelled.\n₹649/month",
+        )
+        fake_db.queue([], [], CATEGORIES)
+        page = post_image(auth_client, png()).get_data(as_text=True)
+
+        selected = re.findall(r'<option value="([^"]*)"\s*(?:disabled\s+)?selected', page)
+        assert "Cancelled" in selected
+        assert "Choose a status" not in page
+
+    def test_a_manual_add_keeps_its_ordinary_defaults(self, auth_client, fake_db):
+        # The placeholders are for scans. A blank add form is the person's own
+        # input from the start, so it is left exactly as it was.
+        fake_db.queue(CATEGORIES)
+        page = auth_client.get("/subscriptions/add").get_data(as_text=True)
+        assert "Choose a category" not in page
+        assert "Choose a status" not in page
 
     def test_posts_into_the_ordinary_add_route(self, auth_client, ocr_ready, fake_db):
         """The review form must not post back to /scan.

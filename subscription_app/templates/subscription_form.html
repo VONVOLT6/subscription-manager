@@ -73,6 +73,12 @@
         {% endif %}
     </dl>
 
+    <p class="scan-rule">
+        Only what is actually in the picture has been filled in. Everything
+        else is left empty for you — including the category, which a
+        screenshot never states.
+    </p>
+
     {% if scan.warnings %}
     <ul class="scan-warnings">
         {% for warning in scan.warnings %}<li>{{ warning }}</li>{% endfor %}
@@ -109,6 +115,9 @@
 
         <label>Category
             <select name="category_id" required>
+                {% if subscription and not subscription.category_id %}
+                    <option value="" disabled selected>Choose a category</option>
+                {% endif %}
                 {% for category in categories %}
                     <option value="{{ category.category_id }}"
                         {% if subscription and subscription.category_id == category.category_id %}selected{% endif %}>
@@ -131,6 +140,9 @@
 
         <label>Payment Status
             <select name="payment_status" required>
+                {% if subscription and not subscription.payment_status %}
+                    <option value="" disabled selected>Choose a status</option>
+                {% endif %}
                 {% for status in ["Active", "Expired", "Cancelled"] %}
                     <option value="{{ status }}"
                         {% if subscription and subscription.payment_status == status %}selected{% endif %}>

@@ -20,49 +20,53 @@ from dataclasses import dataclass, field
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
-#: Services worth recognising by name, mapped to the category they belong to.
-#: The categories are exactly the five in ``sql/seed.sql`` — a guess outside
-#: that list would match no row, and the select would silently fall back to
-#: its first option, which looks like a bug to the user.
+#: Services worth recognising by name. The name is filled in only when one of
+#: these is named in the picture. An unrecognised service is left for the
+#: person to type, rather than guessing which line of the screenshot is the
+#: name — an earlier version did guess, and offered "Your plan" as a service.
 #:
-#: Each entry is (canonical name, category, aliases). Aliases exist because a
+#: There is deliberately no category here. A screenshot never states one, so
+#: mapping Netflix to "Entertainment" would be filling a field the picture did
+#: not contain.
+#:
+#: Each entry is (canonical name, aliases). Aliases exist because a
 #: screenshot rarely says the tidy name: Hotstar has been renamed twice, and
 #: Tesseract turns "YouTube" into "YouTuhe" often enough to matter.
-SERVICE_CATALOGUE: tuple[tuple[str, str, tuple[str, ...]], ...] = (
-    ("Netflix", "Entertainment", ("netflix", "netflex", "netfix")),
-    ("Amazon Prime", "Entertainment", ("amazon prime", "prime video", "prime membership")),
-    ("JioHotstar", "Entertainment", ("jiohotstar", "disney+ hotstar", "disney plus hotstar", "hotstar")),
-    ("Disney+", "Entertainment", ("disney+", "disney plus")),
-    ("SonyLIV", "Entertainment", ("sonyliv", "sony liv")),
-    ("ZEE5", "Entertainment", ("zee5", "zee 5")),
-    ("JioCinema", "Entertainment", ("jiocinema", "jio cinema")),
-    ("YouTube Premium", "Entertainment", ("youtube premium", "youtuhe premium", "yt premium")),
-    ("Spotify", "Music", ("spotify", "spotifv")),
-    ("Apple Music", "Music", ("apple music",)),
-    ("YouTube Music", "Music", ("youtube music", "yt music")),
-    ("JioSaavn", "Music", ("jiosaavn", "jio saavn", "saavn")),
-    ("Wynk Music", "Music", ("wynk",)),
-    ("Gaana", "Music", ("gaana",)),
-    ("Xbox Game Pass", "Gaming", ("xbox game pass", "game pass", "xbox gamepass")),
-    ("PlayStation Plus", "Gaming", ("playstation plus", "ps plus")),
-    ("Nintendo Switch Online", "Gaming", ("nintendo switch online", "switch online")),
-    ("Google One", "Productivity", ("google one", "google storage")),
-    ("iCloud+", "Productivity", ("icloud+", "icloud plus", "icloud storage", "icloud")),
-    ("Microsoft 365", "Productivity", ("microsoft 365", "office 365", "ms 365")),
-    ("Adobe Creative Cloud", "Productivity", ("creative cloud", "adobe cc", "adobe")),
-    ("Notion", "Productivity", ("notion",)),
-    ("ChatGPT Plus", "Productivity", ("chatgpt plus", "chatgpt", "openai")),
-    ("Claude Pro", "Productivity", ("claude pro", "claude.ai", "anthropic")),
-    ("GitHub Copilot", "Productivity", ("github copilot", "copilot")),
-    ("Dropbox", "Productivity", ("dropbox",)),
-    ("Canva", "Productivity", ("canva",)),
-    ("Zoom", "Productivity", ("zoom workplace", "zoom pro", "zoom")),
-    ("LinkedIn Premium", "Productivity", ("linkedin premium", "linkedin")),
-    ("Coursera", "Education", ("coursera",)),
-    ("Udemy", "Education", ("udemy",)),
-    ("Unacademy", "Education", ("unacademy",)),
-    ("Duolingo", "Education", ("duolingo", "super duolingo")),
-    ("Skillshare", "Education", ("skillshare",)),
+SERVICE_CATALOGUE: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("Netflix", ("netflix", "netflex", "netfix")),
+    ("Amazon Prime", ("amazon prime", "prime video", "prime membership")),
+    ("JioHotstar", ("jiohotstar", "disney+ hotstar", "disney plus hotstar", "hotstar")),
+    ("Disney+", ("disney+", "disney plus")),
+    ("SonyLIV", ("sonyliv", "sony liv")),
+    ("ZEE5", ("zee5", "zee 5")),
+    ("JioCinema", ("jiocinema", "jio cinema")),
+    ("YouTube Premium", ("youtube premium", "youtuhe premium", "yt premium")),
+    ("Spotify", ("spotify", "spotifv")),
+    ("Apple Music", ("apple music",)),
+    ("YouTube Music", ("youtube music", "yt music")),
+    ("JioSaavn", ("jiosaavn", "jio saavn", "saavn")),
+    ("Wynk Music", ("wynk",)),
+    ("Gaana", ("gaana",)),
+    ("Xbox Game Pass", ("xbox game pass", "game pass", "xbox gamepass")),
+    ("PlayStation Plus", ("playstation plus", "ps plus")),
+    ("Nintendo Switch Online", ("nintendo switch online", "switch online")),
+    ("Google One", ("google one", "google storage")),
+    ("iCloud+", ("icloud+", "icloud plus", "icloud storage", "icloud")),
+    ("Microsoft 365", ("microsoft 365", "office 365", "ms 365")),
+    ("Adobe Creative Cloud", ("creative cloud", "adobe cc", "adobe")),
+    ("Notion", ("notion",)),
+    ("ChatGPT Plus", ("chatgpt plus", "chatgpt", "openai")),
+    ("Claude Pro", ("claude pro", "claude.ai", "anthropic")),
+    ("GitHub Copilot", ("github copilot", "copilot")),
+    ("Dropbox", ("dropbox",)),
+    ("Canva", ("canva",)),
+    ("Zoom", ("zoom workplace", "zoom pro", "zoom")),
+    ("LinkedIn Premium", ("linkedin premium", "linkedin")),
+    ("Coursera", ("coursera",)),
+    ("Udemy", ("udemy",)),
+    ("Unacademy", ("unacademy",)),
+    ("Duolingo", ("duolingo", "super duolingo")),
+    ("Skillshare", ("skillshare",)),
 )
 
 #: The currency the application stores. ``monthly_cost`` is a bare DECIMAL
@@ -142,6 +146,7 @@ _FUTURE_DATE_KEYWORDS = (
     "auto-renews", "auto renews", "will be charged", "due on", "due date",
     "expires on", "expires", "expiry", "valid till", "valid until",
     "membership ends", "plan ends", "ends on",
+    "will be debited", "will renew", "next due",
 )
 
 #: Phrases meaning "this date is in the past". Scored down hard.
@@ -149,7 +154,8 @@ _PAST_DATE_KEYWORDS = (
     "last payment", "last billed", "last charged", "paid on", "payment date",
     "purchased on", "purchase date", "started on", "start date", "member since",
     "subscribed on", "ordered on", "invoice date", "billed on", "joined",
-    "transaction date", "debited on", "date of payment",
+    "transaction date", "debited", "date of payment", "charged on",
+    "was charged", "has been charged", "payment received", "receipt date",
 )
 
 _STATUS_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
@@ -220,8 +226,6 @@ _AMOUNT_LABELLED = re.compile(
     re.I,
 )
 
-_NOISE_LINE = re.compile(r"^[^A-Za-z0-9]*$")
-
 
 @dataclass(frozen=True)
 class Field:
@@ -262,7 +266,9 @@ class ScanResult:
     currency: Field = field(default_factory=Field)
     period: Field = field(default_factory=Field)
     renewal_date: Field = field(default_factory=Field)
-    category_name: Field = field(default_factory=Field)
+    #: Reported separately from ``fields``: a status is only rarely printed
+    #: (a cancellation notice, a failed payment), so counting it would make
+    #: every ordinary scan look as though it had missed something.
     payment_status: Field = field(default_factory=Field)
     #: Things the person must check before saving, in plain language.
     warnings: list[str] = field(default_factory=list)
@@ -274,7 +280,6 @@ class ScanResult:
             "service_name": self.service_name,
             "monthly_cost": self.monthly_cost,
             "renewal_date": self.renewal_date,
-            "category_name": self.category_name,
         }
 
     @property
@@ -316,11 +321,11 @@ def extract(text: str, today: date | None = None) -> ScanResult:
         )
         return result
 
-    result.service_name, result.category_name = _find_service(cleaned)
+    result.service_name = _find_service(cleaned)
     amount, currency, period = _find_money(cleaned)
     result.currency = currency
     result.period = period
-    result.renewal_date = _find_renewal_date(cleaned, today)
+    result.renewal_date = _find_renewal_date(cleaned, result.warnings)
     result.payment_status = _find_status(cleaned)
     result.monthly_cost = _to_monthly(amount, period, result.warnings)
 
@@ -359,68 +364,31 @@ def _repair_digits(token: str) -> str:
 # ---------------------------------------------------------------- service
 
 
-def _find_service(text: str) -> tuple[Field, Field]:
-    """Match the text against the known-services list, else guess a line."""
-    lowered = text.lower()
-    best: tuple[int, str, str, str] | None = None
+def _find_service(text: str) -> Field:
+    """Return the service named in the text, if it is one this app knows.
 
-    for canonical, category, aliases in SERVICE_CATALOGUE:
+    An unknown service comes back empty, never as a guess. Picking "the line
+    that looks most like a name" sounds harmless, but on a real billing page
+    it picked headings such as "Your plan" — a confident-looking wrong value
+    is worse than an empty field the person can see they need to fill.
+    """
+    lowered = text.lower()
+    best: tuple[int, str, str] | None = None
+
+    for canonical, aliases in SERVICE_CATALOGUE:
         for alias in aliases:
             if alias not in lowered:
                 continue
             # A longer alias is the more specific match, so "disney+ hotstar"
             # wins over "hotstar" and "youtube music" over "youtube".
-            candidate = (len(alias), canonical, category, alias)
-            if best is None or candidate[0] > best[0]:
-                best = candidate
+            if best is None or len(alias) > best[0]:
+                best = (len(alias), canonical, alias)
             break
 
-    if best is not None:
-        _, canonical, category, alias = best
-        return (
-            Field(canonical, 92, f"found {alias!r} in the text"),
-            Field(category, 88, f"{canonical} is usually {category.lower()}"),
-        )
-
-    guess = _guess_service_line(text)
-    if guess:
-        return (
-            Field(guess, 40, "not a service this app knows, so this is a guess"),
-            Field(),
-        )
-    return Field(), Field()
-
-
-def _guess_service_line(text: str) -> str | None:
-    """Fall back to the first line that reads like a product name.
-
-    Billing screenshots lead with the name, so the earliest short line with no
-    price, date or boilerplate in it is the best guess available. It is
-    returned at low confidence and labelled as a guess in the UI.
-    """
-    skip = re.compile(
-        r"\d|invoice|receipt|payment|subscription|billing|total|amount|"
-        r"thank|order|email|@|http|account|plan details|manage",
-        re.I,
-    )
-    for line in text.splitlines():
-        if _NOISE_LINE.match(line) or not 3 <= len(line) <= 40:
-            continue
-        if skip.search(line):
-            continue
-        if not 1 <= len(line.split()) <= 5:
-            continue
-        # Mostly letters, with at least one real word. Without this, OCR
-        # punctuation noise from an unreadable image gets offered as a
-        # service name, which also hides the "nothing was found" message.
-        if not re.search(r"[A-Za-z]{3,}", line):
-            continue
-        dense = line.replace(" ", "")
-        letters = sum(1 for character in dense if character.isalpha())
-        if letters / max(len(dense), 1) < 0.6:
-            continue
-        return line.strip(" :-|")[:100]
-    return None
+    if best is None:
+        return Field()
+    _, canonical, alias = best
+    return Field(canonical, 92, f"found {alias!r} in the text")
 
 
 # ------------------------------------------------------------------ money
@@ -507,7 +475,9 @@ def _find_period(text: str, price_line: str) -> Field:
         name = _period_in(source)
         if name:
             return Field(name, score, _snippet(source))
-    return Field("monthly", 45, "no billing period in the text, so assumed monthly")
+    # Not shown, so not reported. Assuming "monthly" here used to make an
+    # annual price look like a monthly one with nothing to say so.
+    return Field()
 
 
 def _period_in(source: str) -> str | None:
@@ -523,6 +493,14 @@ def _to_monthly(amount: Field, period: Field, warnings: list[str]) -> Field:
         return Field()
 
     printed: Decimal = amount.value  # type: ignore[assignment]
+
+    if not period.found:
+        # The price is in the picture, so it is entered — exactly as printed,
+        # with no conversion, because the period that would justify one is
+        # not. It is marked less certain, since nothing confirms it is a
+        # monthly figure, and _add_warnings says so.
+        return Field(printed, min(amount.confidence, 70), amount.evidence)
+
     months = _PERIOD_MONTHS.get(str(period.value), Decimal(1))
     if months == 1:
         return Field(printed, amount.confidence, amount.evidence)
@@ -540,40 +518,67 @@ def _to_monthly(amount: Field, period: Field, warnings: list[str]) -> Field:
 # ------------------------------------------------------------------- date
 
 
-def _find_renewal_date(text: str, today: date) -> Field:
-    """Pick the date most likely to be the next renewal.
+def _find_renewal_date(text: str, warnings: list[str]) -> Field:
+    """Find the renewal date, but only where the picture says which it is.
 
     A billing page usually shows several dates — when you joined, when you
-    last paid, when you next pay. Choosing by position would get this wrong
-    most of the time, so candidates are scored by the words around them.
+    last paid, when you next pay. Only a date the picture itself labels as
+    the next charge ("next billing date", "renews on", "due on", "expires")
+    is filled in.
+
+    A past payment date is never offered as a renewal date, and neither is an
+    unlabelled one: filling either in would be guessing what the date means.
+    Both are named in a warning instead, so the person can see the date and
+    decide for themselves.
     """
-    candidates: list[tuple[int, date, str]] = []
+    labelled: list[tuple[bool, date, str]] = []
+    past: list[date] = []
+    unlabelled: list[date] = []
 
     for parsed, position, evidence, ambiguous in _date_candidates(text):
         line = _line_containing(text, position).lower()
         before = text[max(0, position - 70) : position].lower()
         context = f"{before} {line}"
 
-        score = 60
+        # Future phrases are checked first: "you will be charged on" is a
+        # next-payment phrase that also contains the past phrase "charged on".
         if any(keyword in context for keyword in _FUTURE_DATE_KEYWORDS):
-            score = 92
+            labelled.append((ambiguous, parsed, evidence))
         elif any(keyword in context for keyword in _PAST_DATE_KEYWORDS):
-            score = 15
+            past.append(parsed)
+        else:
+            unlabelled.append(parsed)
+
+    if labelled:
+        # An unambiguous reading beats an ambiguous one; between equals, the
+        # later date, which of two "next" dates is the one still to come.
+        ambiguous, parsed, evidence = max(labelled, key=lambda item: (not item[0], item[1]))
         if ambiguous:
-            score -= 25
-        # A renewal is in the future. A past date can still be right for an
-        # expired subscription, so it is penalised rather than discarded.
-        if parsed < today:
-            score -= 20
-        candidates.append((score, parsed, evidence))
+            warnings.append(
+                f"{evidence} could be read day-first or month-first. It was read "
+                f"day-first, as {parsed:%d %B %Y}; change it if that is wrong."
+            )
+            return Field(parsed, 67, evidence)
+        return Field(parsed, 92, evidence)
 
-    if not candidates:
-        return Field()
+    if unlabelled:
+        warnings.append(
+            f"The picture shows {_list_dates(unlabelled)}, but nothing says it is "
+            "the renewal date, so the renewal date was left empty. Enter it if it is."
+        )
+    elif past:
+        warnings.append(
+            f"The only date in the picture is a past payment "
+            f"({_list_dates(past)}), not the next renewal, so the renewal date "
+            "was left empty."
+        )
+    else:
+        warnings.append("No renewal date is shown in the picture, so please pick one.")
+    return Field()
 
-    # Ties break towards the later date, which for two equally-labelled dates
-    # is the next charge rather than the last one.
-    score, parsed, evidence = max(candidates, key=lambda item: (item[0], item[1]))
-    return Field(parsed, max(score, 10), evidence)
+
+def _list_dates(dates: list[date]) -> str:
+    return ", ".join(f"{value:%d %b %Y}" for value in sorted(set(dates)))
 
 
 def _date_candidates(text: str):
@@ -669,16 +674,20 @@ def _add_warnings(result: ScanResult, today: date) -> None:
                 f"{renewal:%d %b %Y} is more than a year away, which is "
                 "unusual for a renewal date."
             )
-    else:
-        result.warnings.append("No renewal date was found, so please pick one.")
 
     if not result.monthly_cost.found:
-        result.warnings.append("No price was found, so please type the monthly cost.")
-
-    if result.service_name.found and result.service_name.confidence < 55:
+        result.warnings.append("No price is shown in the picture, so please type the monthly cost.")
+    elif not result.period.found:
         result.warnings.append(
-            "The service name is a guess taken from the text, not a service "
-            f"this app knows. Check that {result.service_name.value!r} is right."
+            "The picture does not say how often this price is charged, so it "
+            "was entered exactly as printed. If it is not a monthly price, "
+            "change it."
+        )
+
+    if not result.service_name.found:
+        result.warnings.append(
+            "No service this app recognises is named in the picture, so the "
+            "service name was left for you to type."
         )
 
 

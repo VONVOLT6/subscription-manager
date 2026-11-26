@@ -975,6 +975,13 @@ label {
 .confidence-medium { color: var(--yellow); }
 .confidence-low { color: var(--red); }
 
+.scan-rule {
+    margin: 0 0 14px;
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 1.6;
+}
+
 .scan-warnings {
     margin: 0 0 16px;
     padding: 12px 16px 12px 32px;
