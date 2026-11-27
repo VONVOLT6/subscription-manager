@@ -218,6 +218,14 @@ _AMOUNT_AFTER = re.compile(
     r"(₹|₨|\$|€|£|¥|Rs\.?|INR|USD|EUR|GBP|AED)\b",
     re.I,
 )
+#: A number written with its billing period but no readable currency:
+#: "~119/month", where Tesseract has misread the rupee sign. The period makes
+#: it a price; the missing symbol is why it scores "likely", not "certain".
+_AMOUNT_PER_PERIOD = re.compile(
+    r"(?<![0-9.,])([0-9][0-9,.]{0,12}[0-9]|[0-9])\s*"
+    r"(?:/\s*|per\s+|a\s+)(?:month|mo|mth|year|yr|annum|week|wk)\b",
+    re.I,
+)
 #: A bare number sitting next to a word that means "this is the price". Used
 #: only when no currency was found at all, and scored low accordingly.
 _AMOUNT_LABELLED = re.compile(
@@ -419,10 +427,21 @@ def _find_money(text: str) -> tuple[Field, Field, Field]:
             score = 88 if _period_in(line) else 80
             candidates.append((score, amount, currency, line, match.group(0)))
 
+    # Without a currency, a number is only a price if nothing says it is part
+    # of a date. "Your plan renews on 3 January" once produced a price of 3.
+    dates = _date_spans(text)
+
+    if not candidates:
+        for match in _AMOUNT_PER_PERIOD.finditer(text):
+            amount = _parse_amount(match.group(1))
+            if amount is not None and not _inside(match.span(1), dates):
+                line = _line_containing(text, match.start())
+                candidates.append((65, amount, "", line, match.group(0)))
+
     if not candidates:
         for match in _AMOUNT_LABELLED.finditer(text):
             amount = _parse_amount(match.group(1))
-            if amount is not None:
+            if amount is not None and not _inside(match.span(1), dates):
                 line = _line_containing(text, match.start())
                 candidates.append((55, amount, "", line, match.group(0)))
 
@@ -616,6 +635,17 @@ def _date_candidates(text: str):
             yield parsed, match.start(), match.group(0), ambiguous
 
 
+def _date_spans(text: str) -> list[tuple[int, int]]:
+    """Where every date-shaped piece of text is, valid or not."""
+    patterns = (_DATE_ISO, _DATE_DMY_TEXT, _DATE_MDY_TEXT, _DATE_NUMERIC)
+    return [match.span() for pattern in patterns for match in pattern.finditer(text)]
+
+
+def _inside(span: tuple[int, int], spans: list[tuple[int, int]]) -> bool:
+    start, end = span
+    return any(start < other_end and other_start < end for other_start, other_end in spans)
+
+
 def _expand_year(raw: str) -> int:
     """Expand a two-digit year. 26 means 2026, not 1926."""
     value = int(raw)
@@ -674,6 +704,12 @@ def _add_warnings(result: ScanResult, today: date) -> None:
                 f"{renewal:%d %b %Y} is more than a year away, which is "
                 "unusual for a renewal date."
             )
+
+    if result.monthly_cost.found and not result.currency.found:
+        result.warnings.append(
+            "No currency symbol could be read beside the price (OCR often "
+            "misreads ₹), so check that it is in rupees."
+        )
 
     if not result.monthly_cost.found:
         result.warnings.append("No price is shown in the picture, so please type the monthly cost.")

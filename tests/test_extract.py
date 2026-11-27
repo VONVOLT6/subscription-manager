@@ -112,6 +112,32 @@ class TestAmount:
     def test_ignores_things_that_are_not_prices(self):
         assert not read("Netflix\nCard ending 1234\nactive").monthly_cost.found
 
+    def test_a_misread_rupee_sign_still_gives_the_price_and_says_to_check(self):
+        # Tesseract's actual reading of a light-mode Spotify plan page: the
+        # rupee sign came out as "~". The day in "renews on 3 January" was
+        # once taken for the price instead.
+        result = read(
+            "Spotify\n\nYour plan\n\nPremium Individual\n~119/month\n\n"
+            "Your plan renews on 3 January 2027.\n\nCard ending 4321\n"
+        )
+        assert result.monthly_cost.value == Decimal("119")
+        assert result.monthly_cost.level == "medium"
+        assert not result.currency.found
+        assert any("currency symbol" in w for w in result.warnings)
+        assert result.renewal_date.value == date(2027, 1, 3)
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "Your plan renews on 3 January 2027",
+            "Plan renews December 4, 2026",
+            "Total due 14/03/2027",
+            "Bill date 2026-12-15",
+        ],
+    )
+    def test_a_number_inside_a_date_is_never_the_price(self, text):
+        assert not read(text).monthly_cost.found
+
     def test_rejects_an_implausible_amount(self):
         # Four decimal places is a misread, not a price.
         assert not read("₹123.4567 per month").monthly_cost.found
