@@ -1,0 +1,44 @@
+{#
+  What a scan found: one row per field, with how much to trust it and the text
+  it came from. Shared by the single review (subscription_form.html) and the
+  batch review (scan_batch.html), so both explain a reading the same way.
+
+  `review` is plain data from batch.review_of(), never a ScanResult, so the
+  batch page can render it again from its own posted form after a failed save.
+
+  Confidence is a rule-based score, not a probability. It says which rule
+  matched — a known service name, a price with a currency symbol beside it, a
+  date next to the words "next billing". Showing the evidence alongside it
+  means a wrong reading is obvious at a glance instead of being taken on trust.
+#}
+{% macro findings(review) %}
+<dl class="scan-findings">
+    {% for row in review.rows %}
+    <div class="scan-finding">
+        <dt>{{ row.label }}</dt>
+        <dd>
+            {% if row.value is not none %}
+                <span class="scan-value">{{ row.value }}</span>
+                <span class="confidence confidence-{{ row.level }}">{{ row.level_word }}</span>
+                {% if row.evidence %}<small class="scan-evidence">{{ row.evidence }}</small>{% endif %}
+            {% else %}
+                <span class="scan-value scan-missing">not found</span>
+                <small class="scan-evidence">type it in below</small>
+            {% endif %}
+        </dd>
+    </div>
+    {% endfor %}
+</dl>
+
+{% if review.warnings %}
+<ul class="scan-warnings">
+    {% for warning in review.warnings %}<li>{{ warning }}</li>{% endfor %}
+</ul>
+{% endif %}
+{% endmacro %}
+
+{% macro found_pill(review) %}
+<span class="pill {{ 'warning-pill' if review.needs_attention else 'success-pill' }}">
+    {{ review.found_count }} of {{ review.total }} fields
+</span>
+{% endmacro %}

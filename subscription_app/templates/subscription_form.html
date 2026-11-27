@@ -21,69 +21,17 @@
 </header>
 
 {% if scan %}
+{% from "_scan_review.html" import findings, found_pill %}
 <section class="panel scan-review">
-    <h2 class="panel-heading">
-        What the scan found
-        <span class="pill {{ 'warning-pill' if scan.needs_attention else 'success-pill' }}">
-            {{ scan.found_count }} of {{ scan.fields|length }} fields
-        </span>
-    </h2>
+    <h2 class="panel-heading">What the scan found {{ found_pill(review) }}</h2>
 
-    {#
-      Confidence is a rule-based score, not a probability. It says which rule
-      matched — a known service name, a price with a currency symbol beside
-      it, a date next to the words "next billing". Showing the evidence
-      alongside it means a wrong reading is obvious at a glance instead of
-      being taken on trust.
-    #}
-    <dl class="scan-findings">
-        {% for name, found in scan.fields.items() %}
-        <div class="scan-finding">
-            <dt>{{ name.replace("_", " ")|title }}</dt>
-            <dd>
-                {% if found.found %}
-                    <span class="scan-value">
-                        {% if name == "renewal_date" %}{{ found.value.strftime("%d %b %Y") }}
-                        {% else %}{{ found.value }}{% endif %}
-                    </span>
-                    <span class="confidence confidence-{{ found.level }}">
-                        {{ {"high": "certain", "medium": "likely", "low": "a guess"}[found.level] }}
-                    </span>
-                    {% if found.evidence %}<small class="scan-evidence">{{ found.evidence }}</small>{% endif %}
-                {% else %}
-                    <span class="scan-value scan-missing">not found</span>
-                    <small class="scan-evidence">type it in below</small>
-                {% endif %}
-            </dd>
-        </div>
-        {% endfor %}
-        {% if scan.payment_status.found %}
-        {# Only shown when the screenshot actually says so - a cancellation
-           notice or a failed payment. Silence is not evidence of "Active". #}
-        <div class="scan-finding">
-            <dt>Payment status</dt>
-            <dd>
-                <span class="scan-value">{{ scan.payment_status.value }}</span>
-                <span class="confidence confidence-{{ scan.payment_status.level }}">
-                    {{ {"high": "certain", "medium": "likely", "low": "a guess"}[scan.payment_status.level] }}
-                </span>
-                <small class="scan-evidence">{{ scan.payment_status.evidence }}</small>
-            </dd>
-        </div>
-        {% endif %}
-    </dl>
+    {{ findings(review) }}
 
     <p class="scan-rule">
         Only what is actually in the picture has been filled in. Everything
         else is left empty for you — including the category, which a
         screenshot never states.
     </p>
-
-    {% if scan.warnings %}
-    <ul class="scan-warnings">
-        {% for warning in scan.warnings %}<li>{{ warning }}</li>{% endfor %}
-    </ul>
-    {% endif %}
 
     {% if scan.text %}
     <details class="scan-raw">

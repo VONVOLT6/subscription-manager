@@ -194,3 +194,44 @@ document.addEventListener("DOMContentLoaded", () => {
     drawAllCharts();
     window.addEventListener("resize", drawAllCharts);
 });
+
+/*
+ * Scanning. Two small behaviours, both progressive: without JavaScript the
+ * forms still submit and the server still validates everything.
+ *
+ * 1. While images are being read the button says so. A batch of ten takes a
+ *    few seconds, and a button that looks idle invites a second click.
+ * 2. On the batch review, a ticked card's fields are required and an unticked
+ *    card is dimmed. "required" cannot be written into the HTML, or an
+ *    unticked card with an empty category would block saving the others.
+ */
+document.addEventListener("DOMContentLoaded", () => {
+    const scanForm = document.querySelector(".scan-form");
+    if (scanForm) {
+        const input = scanForm.querySelector("[data-scan-input]");
+        const button = scanForm.querySelector("[data-scan-submit]");
+        const label = button.textContent;
+        scanForm.addEventListener("submit", () => {
+            const count = input && input.files ? input.files.length : 1;
+            button.disabled = true;
+            button.textContent = count > 1 ? `Reading ${count} images…` : "Reading the image…";
+        });
+        // Back from the review page restores this page from cache, button
+        // and all; put it back as it was.
+        window.addEventListener("pageshow", () => {
+            button.disabled = false;
+            button.textContent = label;
+        });
+    }
+
+    document.querySelectorAll(".batch-card").forEach((card) => {
+        const tick = card.querySelector("[data-batch-include]");
+        const fields = card.querySelectorAll("[data-batch-required]");
+        const sync = () => {
+            fields.forEach((field) => { field.required = tick.checked; });
+            card.classList.toggle("batch-card-off", !tick.checked);
+        };
+        tick.addEventListener("change", sync);
+        sync();
+    });
+});

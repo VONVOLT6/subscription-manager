@@ -10,6 +10,7 @@ from dotenv import load_dotenv
 from flask import Flask, abort, render_template, request
 
 from subscription_app import security
+from subscription_app.batch import MAX_BATCH_BYTES
 from subscription_app.db import DatabaseUnavailable
 from subscription_app.uploads import MAX_UPLOAD_BYTES
 
@@ -62,10 +63,11 @@ def _configure(app: Flask, overrides: dict) -> None:
         SESSION_COOKIE_SECURE=_is_production(),
         PERMANENT_SESSION_LIFETIME=timedelta(days=7),
         # Rejects an oversized request body before it is read into memory.
-        # Screenshot upload needs headroom a text form does not, so this is
-        # the image limit plus a little for the rest of the multipart body.
-        # Every other endpoint is held to FORM_BODY_LIMIT by the hook below.
-        MAX_CONTENT_LENGTH=MAX_UPLOAD_BYTES + (256 * 1024),
+        # Screenshot upload needs headroom a text form does not: a batch of
+        # images, each still held to MAX_UPLOAD_BYTES by uploads.load_image,
+        # plus a little for the rest of the multipart body. Every other
+        # endpoint is held to FORM_BODY_LIMIT by the hook below.
+        MAX_CONTENT_LENGTH=MAX_BATCH_BYTES + (256 * 1024),
         # Where Tesseract lives, when it is not on PATH. The Windows installer
         # does not add it, so this is the usual thing to set.
         TESSERACT_CMD=os.getenv("TESSERACT_CMD", ""),
@@ -181,10 +183,12 @@ def _register_error_handlers(app: Flask) -> None:
                 code=413,
                 heading="That upload is too large",
                 message=(
-                    f"Images must be under "
-                    f"{MAX_UPLOAD_BYTES // (1024 * 1024)} MB. A screenshot is "
-                    "normally well under 1 MB; a photo of a screen can be "
-                    "cropped to just the part showing the subscription."
+                    f"Each image must be under "
+                    f"{MAX_UPLOAD_BYTES // (1024 * 1024)} MB, and one upload "
+                    f"under {MAX_BATCH_BYTES // (1024 * 1024)} MB in total. A "
+                    "screenshot is normally well under 1 MB; a photo of a "
+                    "screen can be cropped to just the part showing the "
+                    "subscription."
                 ),
                 title="Too large",
             ),

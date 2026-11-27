@@ -37,21 +37,24 @@
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
             <label class="scan-field">
-                <span class="scan-field-label">Screenshot or photo</span>
-                <input type="file" name="screenshot" accept="{{ accept }}" required
+                <span class="scan-field-label">Screenshots or photos</span>
+                <input type="file" name="screenshot" accept="{{ accept }}" required multiple
                        data-scan-input>
-                <small class="muted">PNG, JPEG or WebP, up to {{ max_mb }} MB.</small>
+                <small class="muted">
+                    One, or up to {{ max_batch }} at once to import several subscriptions.
+                    PNG, JPEG or WebP, up to {{ max_mb }} MB each.
+                </small>
             </label>
 
             <p class="scan-privacy">
-                The image is read and then discarded. It is never saved to the
-                server, and neither is the text taken from it — only the price,
-                date and service name it found, so you can see later where a
+                Images are read and then discarded. They are never saved to the
+                server, and neither is the text taken from them — only the price,
+                date and service name found, so you can see later where a
                 figure came from.
             </p>
 
             <div class="form-actions">
-                <button class="btn primary" type="submit" data-scan-submit>Read this image</button>
+                <button class="btn primary" type="submit" data-scan-submit>Read the images</button>
             </div>
         </form>
     </section>
@@ -76,6 +79,11 @@
             Nothing is saved automatically. You get the add form with the
             fields filled in, each marked with how certain the reading was, and
             you correct anything wrong before saving.
+        </p>
+        <p class="muted">
+            With several images you get one card per screenshot on a single
+            page. Untick any you do not want; the rest are saved together, and
+            if one card has a problem nothing is saved until it is fixed.
         </p>
     </section>
 </div>

@@ -72,6 +72,9 @@ to run, not a stack trace.
   monthly one. Nothing is saved automatically: you get the add form filled in,
   with each reading marked certain, likely or a guess, and the text it read
   shown underneath. See [Screenshot scanning](#screenshot-scanning).
+- **Scan several at once** — up to ten screenshots in one upload, reviewed on
+  one page with a card per image, and saved together. See
+  [Several screenshots at once](#several-screenshots-at-once).
 - **Analytics** — spend by category, status breakdown, and a six-month renewal
   trend.
 - **Renewal state** — overdue, due soon, or on track, computed from today.
@@ -162,7 +165,7 @@ sensible-looking default that reads as though the scan found it.
 |---|---|
 | Service | Only when one of about 35 known services is named in the picture, Indian ones included (JioHotstar, SonyLIV, JioSaavn). An unrecognised name is left for you to type, never guessed from the layout. |
 | Category | Never filled. A screenshot does not state one, so the form shows "Choose a category". |
-| Price | A currency symbol beside a number, in either order. Otherwise a number next to the words "amount" or "total", at lower confidence. |
+| Price | A currency symbol beside a number, in either order. Otherwise, at lower confidence, a number written with its period (`119/month`, which is how a misread `₹` arrives) or next to the words "amount" or "total", and you are told no currency was read. A number that is part of a date is never taken for a price: "renews on 3 January" once produced a price of 3. |
 | Billing period | Only when the picture says how often — monthly, quarterly, half-yearly, yearly or weekly. An annual price is divided into a monthly one, because that is what the table stores. With no period shown, the price goes in exactly as printed and you are told it may not be monthly. |
 | Renewal date | Only a date the picture labels as the next charge: "next billing date", "renews on", "due on", "expires". A past payment or an unlabelled date is named in a warning instead of being filled in. Nine formats, from `15 December 2026` to `15.12.26`. |
 | Status | Only when the screenshot says so, such as a cancellation or a failed payment. Otherwise the form shows "Choose a status". |
@@ -190,6 +193,34 @@ it simply guessed:
 - **Which currency.** `monthly_cost` has no currency column and every template
   prints `Rs.`, so `$2.99` saved as it stands would silently become ₹2.99.
   A non-rupee amount is flagged and left for you to convert.
+
+### Several screenshots at once
+
+Someone setting the app up has every subscription to enter, so the scan page
+takes up to ten images in one upload. They are read in parallel (Tesseract
+runs as a separate process per image, so this is real parallelism) and shown on
+one page, a card per screenshot: what was found and how sure, beside the
+ordinary fields. The rules are the single scan's, card by card. Category and
+status are left on "Choose", and nothing is saved until you save.
+
+- **All or nothing.** Every ticked card is validated, and if any has a problem,
+  nothing is saved and that card is marked. Saving the good cards and sending
+  back the bad one would turn "fix it and press save again" into duplicates of
+  everything that had already gone in.
+- **One bad file does not sink the batch.** A file that is not an image, or an
+  image with nothing recognisable in it, is listed under "Not imported" with
+  the reason, and the rest carry on.
+- **Repeats are caught.** The same image twice in one batch starts unticked the
+  second time, and an image saved in an earlier import is flagged.
+- **Still nothing stored.** If saving fails validation the page has to be shown
+  again, but the image and OCR text are long gone by then. So each card carries
+  what the scan found as a small hidden field in the form itself. It is display
+  only: what gets saved always comes from the editable inputs, so a tampered
+  payload can change what its own page shows and nothing else.
+
+`tests/test_batch.py` covers this, including three bugs deliberately put back
+into the code to check the tests catch them: a partial save, a scan link not
+scoped to its user, and a repeated image left ticked.
 
 ### Accuracy, honestly
 
@@ -223,9 +254,9 @@ one module, `subscription_app/uploads.py`, that a view cannot forget to call:
   dropped. There is no upload directory to secure, to serve by accident, or to
   fill up.
 - **The raised body limit applies to one route.** `MAX_CONTENT_LENGTH` is
-  app-wide, so a `before_request` hook holds every other endpoint to 1 MB.
-  Without it, allowing a 10 MB screenshot would let every form in the
-  application accept a 10 MB POST.
+  app-wide, and set to 25 MB for a batch of screenshots (each one still held to
+  10 MB), so a `before_request` hook holds every other endpoint to 1 MB.
+  Without it, every form in the application would accept a 25 MB POST.
 
 ---
 

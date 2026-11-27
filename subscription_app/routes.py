@@ -8,6 +8,7 @@ MySQL as a bound parameter.
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 
 import pymysql
@@ -24,7 +25,7 @@ from flask import (
 )
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from subscription_app import ocr, security, uploads
+from subscription_app import batch, ocr, security, uploads
 from subscription_app.db import check_connection, execute, fetch_all, fetch_one, get_cursor
 from subscription_app.extract import extract
 from subscription_app.helpers import days_until, login_required
@@ -386,6 +387,7 @@ def scan_subscription():
                 install_hint=hint,
                 accept=uploads.ACCEPT_ATTRIBUTE,
                 max_mb=uploads.MAX_UPLOAD_BYTES // (1024 * 1024),
+                max_batch=batch.MAX_BATCH,
             ),
             status,
         )
@@ -396,6 +398,17 @@ def scan_subscription():
     if not ocr_ready:
         flash(ocr_message, "danger")
         return scan_page(503, hint=ocr.INSTALL_HINT)
+
+    posted = [f for f in request.files.getlist("screenshot") if f and f.filename]
+    if len(posted) > batch.MAX_BATCH:
+        flash(
+            f"That is {len(posted)} images. Choose up to {batch.MAX_BATCH} at a "
+            "time, and scan the rest afterwards.",
+            "danger",
+        )
+        return scan_page(400)
+    if len(posted) > 1:
+        return _scan_batch(posted, ocr_message)
 
     try:
         image, digest = uploads.load_image(request.files.get("screenshot"))
@@ -433,17 +446,7 @@ def scan_subscription():
             200,
         )
 
-    previous = fetch_one(
-        """
-        SELECT s.service_name, i.created_at
-        FROM scan_imports i
-        JOIN subscriptions s ON i.subscription_id = s.subscription_id
-        WHERE i.user_id = %s AND i.image_sha256 = %s AND i.accepted = TRUE
-        ORDER BY i.created_at DESC
-        LIMIT 1
-        """,
-        (session["user_id"], digest),
-    )
+    previous = _previous_import(session["user_id"], digest)
     if previous:
         flash(
             f"You have scanned this same image before, and saved it as "
@@ -470,8 +473,227 @@ def scan_subscription():
         categories=get_categories(),
         form_action=url_for("main.add_subscription"),
         scan=result,
+        review=batch.review_of(result),
         scan_id=scan_id,
     )
+
+
+def _previous_import(user_id: int, digest: str) -> dict | None:
+    """The subscription an identical image was saved as before, if any."""
+    return fetch_one(
+        """
+        SELECT s.service_name, i.created_at
+        FROM scan_imports i
+        JOIN subscriptions s ON i.subscription_id = s.subscription_id
+        WHERE i.user_id = %s AND i.image_sha256 = %s AND i.accepted = TRUE
+        ORDER BY i.created_at DESC
+        LIMIT 1
+        """,
+        (user_id, digest),
+    )
+
+
+#: How many images are read at once. Tesseract runs as a separate process per
+#: image, so this is real parallelism; more than four mostly adds contention
+#: on a laptop.
+OCR_WORKERS = 4
+
+
+def _scan_batch(files: list, engine: str):
+    """Read several screenshots and show them on one review page.
+
+    A file that is not a usable image is reported on its own card and the
+    rest carry on: one bad file in ten should not cost the other nine.
+    Every image that is read gets a scan_imports row, as for a single scan.
+    """
+    user_id = session["user_id"]
+    command = _tesseract_cmd()
+    cards: list[batch.Card] = []
+    loaded: dict[int, tuple] = {}
+
+    for index, storage in enumerate(files):
+        card = batch.Card(index=index, filename=batch.display_name(storage.filename, index))
+        try:
+            loaded[index] = uploads.load_image(storage)
+        except uploads.UploadRejected as exc:
+            card.rejected = str(exc)
+            card.include = False
+        cards.append(card)
+
+    def read(item: tuple) -> str:
+        image, _digest = item
+        with image:
+            return ocr.image_to_text(image, command)
+
+    texts: dict[int, str] = {}
+    if loaded:
+        try:
+            with ThreadPoolExecutor(max_workers=min(OCR_WORKERS, len(loaded))) as pool:
+                texts = dict(zip(loaded, pool.map(read, loaded.values()), strict=True))
+        except ocr.OcrUnavailable as exc:
+            flash(str(exc), "danger")
+            return (
+                render_template(
+                    "scan.html",
+                    title="Scan a screenshot",
+                    ocr_ready=False,
+                    ocr_message=str(exc),
+                    install_hint=exc.hint,
+                    accept=uploads.ACCEPT_ATTRIBUTE,
+                    max_mb=uploads.MAX_UPLOAD_BYTES // (1024 * 1024),
+                    max_batch=batch.MAX_BATCH,
+                ),
+                503,
+            )
+
+    first_seen: dict[str, str] = {}
+    for card in cards:
+        if card.index not in texts:
+            continue
+        digest = loaded[card.index][1]
+        result = extract(texts[card.index])
+        card.scan_id = _record_scan(user_id, digest, engine, result)
+        card.review = batch.review_of(result)
+        card.values = batch.form_values(result)
+        if not result.found_anything:
+            card.include = False
+            card.text = result.text
+            continue
+        if digest in first_seen:
+            # Ticking both would save the same subscription twice, so the
+            # repeat starts unticked; the person can still tick it.
+            card.include = False
+            card.review["warnings"].insert(
+                0, f"This is the same image as {first_seen[digest]}, so it starts unticked."
+            )
+        else:
+            first_seen[digest] = card.filename
+        previous = _previous_import(user_id, digest)
+        if previous:
+            card.review["warnings"].insert(
+                0,
+                f"You have scanned this image before and saved it as "
+                f"{previous['service_name']}. Saving it again adds a second one.",
+            )
+
+    return render_template(
+        "scan_batch.html",
+        title="Check the scanned details",
+        cards=cards,
+        categories=get_categories(),
+    )
+
+
+@main.route("/subscriptions/scan/batch", methods=["POST"])
+@login_required
+def save_scan_batch():
+    """Save every ticked card from a batch review, or none of them.
+
+    All-or-nothing on purpose. If the good cards were saved while one bad card
+    was sent back, correcting it and pressing save again would add every good
+    card a second time.
+    """
+    form = request.form
+    ticked = {value.strip() for value in form.getlist("include")}
+    cards: list[batch.Card] = []
+    to_save: list[tuple[batch.Card, dict]] = []
+
+    for index in batch.posted_indices(form):
+        card = batch.Card(
+            index=index,
+            filename=batch.display_name(form.get(batch.field_name(index, "filename")), index),
+            scan_id=batch.scan_id_of(form, index),
+            review=batch.decode_review(form.get(batch.field_name(index, "review"))),
+            values=batch.card_form(form, index),
+            include=str(index) in ticked,
+            posted=True,
+        )
+        if card.include:
+            cleaned, errors = validate_subscription(card.values)
+            card.errors = errors
+            to_save.append((card, cleaned))
+        cards.append(card)
+
+    def review_again(message: str):
+        flash(message, "danger")
+        return (
+            render_template(
+                "scan_batch.html",
+                title="Check the scanned details",
+                cards=cards,
+                categories=get_categories(),
+            ),
+            400,
+        )
+
+    if not to_save:
+        return review_again("Nothing was ticked, so nothing was saved. Tick the screenshots to keep.")
+    problems = sum(1 for card, _ in to_save if card.errors)
+    if problems:
+        return review_again(
+            f"Nothing has been saved yet: {problems} "
+            f"{'card needs' if problems == 1 else 'cards need'} fixing first. "
+            "They are marked below."
+        )
+
+    with get_cursor(commit=True) as cursor:
+        for card, cleaned in to_save:
+            _insert_subscription(cursor, session["user_id"], cleaned, card.scan_id)
+
+    names = [cleaned["service_name"] for _, cleaned in to_save]
+    flash(f"Added {len(names)} subscriptions: {', '.join(names)}.", "success")
+    return redirect(url_for("main.subscriptions"))
+
+
+def _insert_subscription(cursor, user_id: int, cleaned: dict, scan_id: int | None) -> int:
+    """Write a subscription, its first payment, and its link to a scan.
+
+    Runs on the caller's cursor so the caller decides the transaction: one
+    subscription for the add form, a whole batch for a scan review.
+    """
+    cursor.execute(
+        """
+        INSERT INTO subscriptions
+            (user_id, category_id, service_name, monthly_cost,
+             renewal_date, payment_status, notes)
+        VALUES (%s, %s, %s, %s, %s, %s, %s)
+        """,
+        (
+            user_id,
+            cleaned["category_id"],
+            cleaned["service_name"],
+            cleaned["monthly_cost"],
+            cleaned["renewal_date"],
+            cleaned["payment_status"],
+            cleaned["notes"],
+        ),
+    )
+    # Captured here, not read later: lastrowid changes with the very next
+    # INSERT, so after the payment row it would be the payment id.
+    subscription_id = cursor.lastrowid
+
+    cursor.execute(
+        """
+        INSERT INTO payments
+            (subscription_id, amount, payment_date, payment_status)
+        VALUES (%s, %s, %s, %s)
+        """,
+        (subscription_id, cleaned["monthly_cost"], date.today(), cleaned["payment_status"]),
+    )
+
+    # Same transaction: a failure between the two would leave a subscription
+    # whose origin cannot be traced. Scoped to the user, so a forged scan id
+    # matches nothing instead of relabelling somebody else's scan.
+    if scan_id is not None:
+        cursor.execute(
+            """
+            UPDATE scan_imports
+            SET accepted = TRUE, subscription_id = %s
+            WHERE scan_id = %s AND user_id = %s
+            """,
+            (subscription_id, scan_id, user_id),
+        )
+    return subscription_id
 
 
 # ----------------------------------------------------------------- CRUD
@@ -505,54 +727,7 @@ def add_subscription():
         # a subscription with no payment history is an inconsistent state, so
         # either both rows land or neither does.
         with get_cursor(commit=True) as cursor:
-            cursor.execute(
-                """
-                INSERT INTO subscriptions
-                    (user_id, category_id, service_name, monthly_cost,
-                     renewal_date, payment_status, notes)
-                VALUES (%s, %s, %s, %s, %s, %s, %s)
-                """,
-                (
-                    session["user_id"],
-                    cleaned["category_id"],
-                    cleaned["service_name"],
-                    cleaned["monthly_cost"],
-                    cleaned["renewal_date"],
-                    cleaned["payment_status"],
-                    cleaned["notes"],
-                ),
-            )
-            # Captured here, not read later: lastrowid changes with the
-            # very next INSERT, so after the payment row it would be the
-            # payment id.
-            subscription_id = cursor.lastrowid
-
-            cursor.execute(
-                """
-                INSERT INTO payments
-                    (subscription_id, amount, payment_date, payment_status)
-                VALUES (%s, %s, %s, %s)
-                """,
-                (
-                    subscription_id,
-                    cleaned["monthly_cost"],
-                    date.today(),
-                    cleaned["payment_status"],
-                ),
-            )
-
-            # Linking the scan is part of the same transaction. If it were a
-            # separate statement afterwards, a failure between the two would
-            # leave a subscription whose origin cannot be traced.
-            if scan_id is not None:
-                cursor.execute(
-                    """
-                    UPDATE scan_imports
-                    SET accepted = TRUE, subscription_id = %s
-                    WHERE scan_id = %s AND user_id = %s
-                    """,
-                    (subscription_id, scan_id, session["user_id"]),
-                )
+            _insert_subscription(cursor, session["user_id"], cleaned, scan_id)
 
         flash(f"Added {cleaned['service_name']}.", "success")
         return redirect(url_for("main.subscriptions"))
