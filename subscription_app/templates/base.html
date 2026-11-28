@@ -1,124 +1,141 @@
 {#
-  The application shell: sidebar, account block, flash messages.
+  The application shell.
 
-  Two rules this layout follows:
-  - Navigation is for places you go. Sign out is an action, not a place, so it
-    lives with the account it acts on rather than in the list of pages.
-  - Nothing decorative in the chrome. A label only earns its space if it tells
-    the user something they cannot already see.
+  Signed in: a top bar (brand, the four places, Scan and Add, theme, account)
+  and, on a phone, a bottom tab bar instead of the top links. Signed out:
+  a slim top bar with Sign in; the sign-in and register pages replace the
+  shell entirely through the `shell` block.
+
+  Sign out is a POST form, not a link: a GET logout can be fired by any
+  <img src> pointing at the URL.
 #}
+{% from "_icons.html" import icon %}
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="color-scheme" content="light dark">
     <title>{% if title %}{{ title }} · SubTrack{% else %}SubTrack{% endif %}</title>
+    {% if session.get("user_id") %}
+    {# For the few requests the page makes itself (the first-run tour). #}
+    <meta name="csrf-token" content="{{ csrf_token() }}">
+    {% endif %}
+    {#
+      Applies a saved theme before the first paint, so a dark-mode user never
+      sees a white flash. Wrapped in try: storage can be blocked.
+    #}
+    <script>
+        try {
+            var saved = localStorage.getItem("subtrack-theme");
+            if (saved === "light" || saved === "dark") {
+                document.documentElement.dataset.theme = saved;
+            }
+        } catch (error) {}
+        document.documentElement.classList.add("js");
+    </script>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 </head>
 <body>
+<a class="skip-link" href="#main">Skip to content</a>
 {% set current = request.endpoint %}
+{% set signed_in = session.get("user_id") %}
 
-<div class="app-shell{% if not session.get('user_id') %} app-shell-auth{% endif %}">
-    {% if session.get("user_id") %}
-    <aside class="sidebar">
-        <a class="brand" href="{{ url_for('main.dashboard') }}">
-            <span class="brand-mark" aria-hidden="true">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
-                     stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M4 19V11"/><path d="M10 19V5"/><path d="M16 19v-6"/><path d="M22 19H2"/>
-                </svg>
-            </span>
-            <span class="brand-name">SubTrack</span>
+
+{% block shell %}
+<header class="topbar">
+    <div class="topbar-inner">
+        <a class="brand" href="{{ url_for('main.home') }}">
+            <span class="brand-mark">{{ icon("logo", 18) }}</span>
+            SubTrack
         </a>
 
-        <nav class="sidebar-nav" aria-label="Main">
-            <a href="{{ url_for('main.dashboard') }}"
-               class="{% if current == 'main.dashboard' %}is-current{% endif %}"
-               {% if current == 'main.dashboard' %}aria-current="page"{% endif %}>
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
-                     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <rect x="3" y="3" width="7" height="9" rx="1"/>
-                    <rect x="14" y="3" width="7" height="5" rx="1"/>
-                    <rect x="14" y="12" width="7" height="9" rx="1"/>
-                    <rect x="3" y="16" width="7" height="5" rx="1"/>
-                </svg>
-                <span class="nav-label">Dashboard</span>
+        {% if signed_in %}
+        {% set places = [
+            ("main.dashboard", "Dashboard", "home", ("main.dashboard",)),
+            ("main.subscriptions", "Subscriptions", "list",
+                ("main.subscriptions", "main.add_subscription", "main.edit_subscription",
+                 "main.scan_subscription", "main.save_scan_batch")),
+            ("main.analytics", "Analytics", "chart", ("main.analytics",)),
+            ("main.help_page", "Help", "help", ("main.help_page",)),
+        ] %}
+        <nav class="nav" aria-label="Main">
+            {% for endpoint, label, glyph, active in places %}
+            <a href="{{ url_for(endpoint) }}" data-tour="{{ endpoint.split('.')[1] }}" {% if current in active %}aria-current="page"{% endif %}>
+                {{ icon(glyph, 18) }}{{ label }}
             </a>
-
-            <a href="{{ url_for('main.subscriptions') }}"
-               class="{% if current in ('main.subscriptions', 'main.add_subscription', 'main.edit_subscription') %}is-current{% endif %}"
-               {% if current == 'main.subscriptions' %}aria-current="page"{% endif %}>
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
-                     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <rect x="3" y="4" width="18" height="16" rx="2"/>
-                    <path d="M3 10h18"/><path d="M8 4v3"/><path d="M16 4v3"/>
-                </svg>
-                <span class="nav-label">Subscriptions</span>
-            </a>
-
-            <a href="{{ url_for('main.analytics') }}"
-               class="{% if current == 'main.analytics' %}is-current{% endif %}"
-               {% if current == 'main.analytics' %}aria-current="page"{% endif %}>
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
-                     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M21 21H4a1 1 0 0 1-1-1V3"/>
-                    <path d="M7 15l4-5 3 3 5-7"/>
-                </svg>
-                <span class="nav-label">Analytics</span>
-            </a>
-
-            <a href="{{ url_for('main.help_page') }}"
-               class="{% if current == 'main.help_page' %}is-current{% endif %}"
-               {% if current == 'main.help_page' %}aria-current="page"{% endif %}>
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
-                     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <circle cx="12" cy="12" r="9"/>
-                    <path d="M9.2 9.3a2.9 2.9 0 0 1 5.6 1c0 1.9-2.8 2.4-2.8 2.4"/>
-                    <path d="M12 17h.01"/>
-                </svg>
-                <span class="nav-label">Help</span>
-            </a>
+            {% endfor %}
         </nav>
+        {% else %}
+        <span class="nav"></span>
+        {% endif %}
 
-        {#
-          The account block. Sign out is a POST form because a GET logout can be
-          fired by any <img src> pointing at the URL, so it is a button styled
-          to sit quietly beside the name it belongs to.
-        #}
-        <div class="sidebar-account">
-            <div class="account-identity">
-                <span class="account-avatar" aria-hidden="true">{{ session.username[:2]|upper }}</span>
-                <span class="account-name" title="{{ session.username }}">{{ session.username }}</span>
-            </div>
-            <form method="POST" action="{{ url_for('main.logout') }}">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                <button type="submit" class="account-signout" data-confirm-logout>
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
-                         stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <path d="M15 17l5-5-5-5"/><path d="M20 12H9"/>
-                        <path d="M12 20H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h6"/>
-                    </svg>
-                    Sign out
-                </button>
-            </form>
-        </div>
-    </aside>
-    {% endif %}
-
-    <main class="main-content {% if not session.get('user_id') %}auth-main{% endif %}">
-        {% with messages = get_flashed_messages(with_categories=true) %}
-            {% if messages %}
-                <div class="flash-stack">
-                    {% for category, message in messages %}
-                        <div class="flash {{ category }}">{{ message }}</div>
-                    {% endfor %}
-                </div>
+        <div class="topbar-actions">
+            {% if signed_in %}
+            <a class="btn btn-secondary btn-sm hide-sm" href="{{ url_for('main.scan_subscription') }}" data-tour="scan">
+                {{ icon("scan", 18) }}Scan
+            </a>
+            <a class="btn btn-primary btn-sm hide-sm" href="{{ url_for('main.add_subscription') }}" data-tour="add">
+                {{ icon("plus", 18) }}Add
+            </a>
             {% endif %}
-        {% endwith %}
 
-        {% block content %}{% endblock %}
-    </main>
-</div>
+            <button type="button" class="icon-btn" data-theme-toggle data-tour="theme" aria-label="Switch between light and dark">
+                <span class="theme-icon-light">{{ icon("moon") }}</span>
+                <span class="theme-icon-dark">{{ icon("sun") }}</span>
+            </button>
+
+            {% if signed_in %}
+            <details class="account-menu">
+                <summary aria-label="Account: {{ session.username }}">
+                    <span class="account-avatar" aria-hidden="true">{{ session.username[:2]|upper }}</span>
+                </summary>
+                <div class="menu">
+                    <div class="menu-identity">
+                        <span>Signed in as</span>
+                        <strong title="{{ session.username }}">{{ session.username }}</strong>
+                    </div>
+                    <a class="menu-item" href="{{ url_for('main.help_page') }}">{{ icon("help", 18) }}Help</a>
+                    <form method="POST" action="{{ url_for('main.logout') }}">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button type="submit" class="menu-item danger" data-confirm-logout>
+                            {{ icon("logout", 18) }}Sign out
+                        </button>
+                    </form>
+                </div>
+            </details>
+            {% else %}
+            <a class="btn btn-primary btn-sm" href="{{ url_for('main.login') }}">Sign in</a>
+            {% endif %}
+        </div>
+    </div>
+</header>
+
+{% if signed_in %}
+<nav class="bottom-nav" aria-label="Main, for small screens">
+    <a href="{{ url_for('main.dashboard') }}" {% if current == 'main.dashboard' %}aria-current="page"{% endif %}>
+        {{ icon("home", 22) }}Home
+    </a>
+    <a href="{{ url_for('main.subscriptions') }}" data-tour="subscriptions" {% if current in ('main.subscriptions', 'main.add_subscription', 'main.edit_subscription') %}aria-current="page"{% endif %}>
+        {{ icon("list", 22) }}Subs
+    </a>
+    <a class="bottom-nav-scan" data-tour="scan" href="{{ url_for('main.scan_subscription') }}" {% if current in ('main.scan_subscription', 'main.save_scan_batch') %}aria-current="page"{% endif %}>
+        {{ icon("scan", 22) }}Scan
+    </a>
+    <a href="{{ url_for('main.analytics') }}" data-tour="analytics" {% if current == 'main.analytics' %}aria-current="page"{% endif %}>
+        {{ icon("chart", 22) }}Analytics
+    </a>
+    <a href="{{ url_for('main.help_page') }}" data-tour="help_page" {% if current == 'main.help_page' %}aria-current="page"{% endif %}>
+        {{ icon("help", 22) }}Help
+    </a>
+</nav>
+{% endif %}
+
+<main id="main" class="page">
+    {% include "_flashes.html" %}
+    {% block content %}{% endblock %}
+</main>
+{% endblock %}
 
 <script src="{{ url_for('static', filename='js/main.js') }}"></script>
 </body>

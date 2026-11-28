@@ -7,38 +7,68 @@
 #}
 
 {% block content %}
-<section class="page-head">
-    <h1>Help</h1>
-    <p class="muted">How SubTrack works, what it stores, and what to do when something looks wrong.</p>
-</section>
+<header class="page-header">
+    <div>
+        <h1>Help</h1>
+        <p class="page-subtitle">How SubTrack works, what it stores, and what to do when something looks wrong.</p>
+    </div>
+</header>
 
-<div class="help-page">
-    <h2>Using it</h2>
+<div class="help">
+    <nav class="help-toc" aria-label="Help sections">
+        <a href="#using">Using it</a>
+        <a href="#scanning">Scanning screenshots</a>
+        <a href="#more">Statuses and reminders</a>
+        <a href="#data">Your data</a>
+        <a href="#problems">When something looks wrong</a>
+    </nav>
+    <div>
+<section class="help-section">
+    <h2 id="using">Using it</h2>
+    <div class="faq">
 
     <details open>
         <summary>What does the Dashboard show me?</summary>
         <p>
-            Four things: how many subscriptions are currently Active, what they
-            cost per month in total, that figure multiplied by twelve as a
-            yearly estimate, and anything renewing in the next seven days.
-            Below that is a breakdown of monthly spending by category.
+            At the top, what your Active subscriptions cost per month, and
+            that figure multiplied by twelve as a yearly estimate. Below it:
+            how many are active, how much renews in the next seven days, the
+            average cost of one subscription, each renewal due this week, where
+            the money goes by category, and what you added most recently.
+        </p>
+    </details>
+
+    <details>
+        <summary>Can I see the tour again?</summary>
+        <p>
+            Yes. A new account gets a short tour on its first visit, showing
+            where everything is. <a href="{{ url_for('main.dashboard', tour=1) }}">Start the tour again</a>
+            whenever you like; it only ever opens by itself once.
         </p>
     </details>
 
     <details>
         <summary>How do I add a subscription?</summary>
         <p>
-            <strong>Add New</strong> in the sidebar. Service name, category,
+            <strong>Add</strong> at the top of every page (on a phone, from
+            the Subscriptions tab). Service name, category,
             monthly cost and renewal date are required; notes are optional.
             Saving also writes a payment record, so the subscription has a
             history from the moment it exists.
         </p>
     </details>
 
+    </div>
+</section>
+
+<section class="help-section">
+    <h2 id="scanning">Scanning screenshots</h2>
+    <div class="faq">
     <details>
         <summary>Can it read a subscription off a screenshot?</summary>
         <p>
-            Yes. <strong>Scan a screenshot</strong> on the Subscriptions page.
+            Yes. <strong>Scan</strong> at the top of every page, or the Scan
+            tab on a phone.
             Upload a picture of a billing page, a payment email or a bank
             message, and it reads the service name, the price, the billing
             period and the renewal date out of it.
@@ -55,15 +85,18 @@
     <details>
         <summary>Can I scan several screenshots at once?</summary>
         <p>
-            Yes, up to ten. Choose them all in the file picker on the scan page.
-            You get one page with a card for each screenshot: what was found,
-            and the fields to check. Pick a category and status on each, untick
-            any you do not want, and press <strong>Save ticked
-            subscriptions</strong>.
+            Yes, up to twenty. Drop them all on the scan page, or choose them
+            in the file picker; you can remove any before they are read. You
+            get a review list with a row for each screenshot. A coloured line
+            under each field shows how sure the reading was, and
+            <strong>What was read</strong> shows where it came from. Pick a
+            category and status for each row (the bar above the list can fill
+            them in for every ticked row at once), untick any you do not want,
+            and press <strong>Save</strong>.
         </p>
         <p>
-            They are saved together or not at all. If one card has a problem,
-            nothing is saved and that card is marked, so fixing it and saving
+            They are saved together or not at all. If one row has a problem,
+            nothing is saved and that row is marked, so fixing it and saving
             again never adds the others twice. An image with nothing readable
             in it is listed separately, and the same screenshot chosen twice
             starts unticked the second time.
@@ -113,7 +146,7 @@
         </p>
         <p>
             <strong>An annual price.</strong> This app stores a monthly cost, so
-            Rs. 1,499 per year is saved as Rs. 124.92 per month. The exact
+            ₹1,499 per year is saved as ₹124.92 per month. The exact
             conversion is shown so you can check it.
             <strong>A date like 03/04/2026.</strong> That is 3 April if the day
             comes first and 4 March if the month does. It is read day first and
@@ -124,6 +157,12 @@
         </p>
     </details>
 
+    </div>
+</section>
+
+<section class="help-section">
+    <h2 id="more">Statuses and reminders</h2>
+    <div class="faq">
     <details>
         <summary>What do the three statuses mean?</summary>
         <p>
@@ -142,9 +181,18 @@
         <p>
             Each subscription is compared against today's date.
             <strong>Overdue</strong> means the renewal date has passed.
-            <strong>Due soon</strong> means within seven days.
-            <strong>On track</strong> means further out. Nothing is charged or
+            <strong>Due in a few days</strong> means within seven days.
+            Further out, it simply says how many days are left. Nothing is charged or
             emailed — this is a tracker, not a payment system.
+        </p>
+    </details>
+
+    <details>
+        <summary>Can I use dark mode?</summary>
+        <p>
+            Yes. SubTrack follows your device's light or dark setting. The
+            moon and sun button at the top switches it by hand, and this
+            browser remembers your choice.
         </p>
     </details>
 
@@ -159,7 +207,12 @@
         </p>
     </details>
 
-    <h2>Your data</h2>
+    </div>
+</section>
+
+<section class="help-section">
+    <h2 id="data">Your data</h2>
+    <div class="faq">
 
     <details>
         <summary>Where is my data stored?</summary>
@@ -190,7 +243,12 @@
         </p>
     </details>
 
-    <h2>When something looks wrong</h2>
+    </div>
+</section>
+
+<section class="help-section">
+    <h2 id="problems">When something looks wrong</h2>
+    <div class="faq">
 
     <details>
         <summary>Screenshot scanning says it is not set up</summary>
@@ -241,5 +299,8 @@
             needs no session.
         </p>
     </details>
+    </div>
+</section>
+    </div>
 </div>
 {% endblock %}

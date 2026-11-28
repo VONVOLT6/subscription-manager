@@ -1,28 +1,20 @@
-{% extends "base.html" %}
+{% extends "_auth.html" %}
 
-{% block content %}
-<section class="auth-card">
-    <div class="auth-heading">
-        <span class="brand-mark brand-mark-lg" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
-                 stroke-linecap="round" stroke-linejoin="round">
-                <path d="M4 19V11"/><path d="M10 19V5"/><path d="M16 19v-6"/><path d="M22 19H2"/>
-            </svg>
-        </span>
-        <h1>SubTrack</h1>
-        <p>Track what you subscribe to, what it costs, and what renews next.</p>
-    </div>
-    <form method="POST" class="form-grid">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <label>Email
-            <input type="email" name="email" required placeholder="student@example.com"
-                   value="{{ form.email if form else '' }}">
-        </label>
-        <label>Password
-            <input type="password" name="password" required placeholder="Enter password">
-        </label>
-        <button type="submit" class="btn primary">Sign in</button>
-    </form>
-    <p class="muted center">New user? <a href="{{ url_for('main.register') }}">Create an account</a></p>
-</section>
+{% block auth_form %}
+<h1>Welcome back</h1>
+<p class="page-subtitle">Sign in to SubTrack to see what renews next.</p>
+{% include "_flashes.html" %}
+<form method="POST" class="form-grid">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>Email
+        <input type="email" name="email" required autocomplete="email" placeholder="you@example.com"
+               value="{{ form.email if form else '' }}">
+    </label>
+    <label>Password
+        <input type="password" name="password" required autocomplete="current-password" placeholder="Your password">
+    </label>
+    <button type="submit" class="btn btn-primary btn-block">Sign in</button>
+</form>
+<p class="auth-switch">New here? <a href="{{ url_for('main.register') }}">Create an account</a></p>
+<p class="auth-switch"><a href="{{ url_for('main.help_page') }}">How SubTrack works</a></p>
 {% endblock %}

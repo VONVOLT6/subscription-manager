@@ -1,0 +1,14 @@
+{# Flash messages, as toasts. Included by the shell and by the sign-in pages. #}
+{% from "_icons.html" import icon %}
+{% with messages = get_flashed_messages(with_categories=true) %}
+    {% if messages %}
+    <div class="toasts" role="status">
+        {% for category, message in messages %}
+        <div class="toast toast-{{ category }}">
+            {{ icon({"success": "check", "danger": "alert", "warning": "alert"}.get(category, "help"), 18) }}
+            <span>{{ message }}</span>
+        </div>
+        {% endfor %}
+    </div>
+    {% endif %}
+{% endwith %}

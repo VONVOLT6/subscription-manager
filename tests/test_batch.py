@@ -285,7 +285,7 @@ class TestBatchSave:
 
         assert response.status_code == 400
         assert fake_db.queries_containing("INSERT INTO subscriptions") == []
-        assert "Nothing has been saved yet: 1 card needs fixing first." in page
+        assert "Nothing has been saved yet: 1 row needs fixing first." in page
         assert "Choose a category." in page
         # What was typed survives, and so does the scan's evidence.
         assert 'value="Spotify"' in page

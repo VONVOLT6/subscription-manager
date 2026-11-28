@@ -127,7 +127,7 @@ class TestDashboard:
             [subscription_row()],
             [{"category_name": "Entertainment", "total": 1000}],
             [{"payment_status": "Active", "total": 5}],
-            [{"month_name": "Dec", "total": 2000}],
+            [{"year": 2026, "month": 12, "total": 2000}],
         )
         response = auth_client.get("/dashboard")
         assert response.status_code == 200

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
+from decimal import Decimal
 
 import pymysql
 from flask import (
@@ -28,7 +29,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 from subscription_app import batch, ocr, security, uploads
 from subscription_app.db import check_connection, execute, fetch_all, fetch_one, get_cursor
 from subscription_app.extract import extract
-from subscription_app.helpers import days_until, login_required
+from subscription_app.helpers import days_until, login_required, renewal_months
 from subscription_app.validators import validate_registration, validate_subscription
 
 main = Blueprint("main", __name__)
@@ -77,30 +78,35 @@ def get_analytics_data(user_id: int) -> dict:
         )
         status_rows = cursor.fetchall()
 
+        # The rest of this month and the next five: six calendar months.
         cursor.execute(
             """
             SELECT
-                DATE_FORMAT(renewal_date, '%%b') AS month_name,
+                YEAR(renewal_date) AS year,
+                MONTH(renewal_date) AS month,
                 COALESCE(SUM(monthly_cost), 0) AS total
             FROM subscriptions
             WHERE user_id = %s
               AND renewal_date BETWEEN CURDATE()
-                                   AND DATE_ADD(CURDATE(), INTERVAL 6 MONTH)
-            GROUP BY YEAR(renewal_date), MONTH(renewal_date),
-                     DATE_FORMAT(renewal_date, '%%b')
+                                   AND LAST_DAY(DATE_ADD(CURDATE(), INTERVAL 5 MONTH))
+            GROUP BY YEAR(renewal_date), MONTH(renewal_date)
             ORDER BY YEAR(renewal_date), MONTH(renewal_date)
             """,
             (user_id,),
         )
         trend_rows = cursor.fetchall()
 
+    trend = renewal_months(trend_rows, date.today())
+
     return {
         "chart_labels": [row["category_name"] for row in chart_rows],
-        "chart_values": [float(row["total"]) for row in chart_rows],
+        # Decimal, as MySQL returns it: a float would turn 1675.60 into
+        # 1675.5999999999999 on the way to the page.
+        "chart_values": [Decimal(str(row["total"])) for row in chart_rows],
         "status_labels": [row["payment_status"] for row in status_rows],
         "status_values": [int(row["total"]) for row in status_rows],
-        "trend_labels": [row["month_name"] for row in trend_rows],
-        "trend_values": [float(row["total"]) for row in trend_rows],
+        "trend_labels": [label for label, _ in trend],
+        "trend_values": [value for _, value in trend],
     }
 
 
@@ -170,7 +176,11 @@ def login():
             session["user_id"] = user["user_id"]
             session["username"] = user["username"]
             session.permanent = True
-            flash(f"Welcome back, {user['username']}.", "success")
+            # "Back" only for someone who has been here before: an account
+            # that has not seen the first-run tour is signing in for the
+            # first time.
+            first_visit = _tour_pending(user["user_id"])
+            flash(f"{'Welcome' if first_visit else 'Welcome back'}, {user['username']}.", "success")
             return redirect(url_for("main.dashboard"))
 
         # One message for both cases, so the form does not reveal which email
@@ -245,18 +255,52 @@ def dashboard():
         recent_subscriptions = cursor.fetchall()
 
     analytics_data = get_analytics_data(user_id)
+    monthly_spending = Decimal(str(monthly_spending or 0))
 
     return render_template(
         "dashboard.html",
         total_active=total_active,
         monthly_spending=monthly_spending,
-        total_yearly=float(monthly_spending) * 12,
+        total_yearly=monthly_spending * 12,
         upcoming_renewals=upcoming_renewals,
         recent_subscriptions=recent_subscriptions,
         chart_labels=analytics_data["chart_labels"],
         chart_values=analytics_data["chart_values"],
         days_until=days_until,
+        show_tour=_tour_pending(user_id),
     )
+
+
+def _tour_pending(user_id: int) -> bool:
+    """Whether this account has yet to see the first-run tour.
+
+    A database made before migration 002 has no such column. That is no
+    reason to break the dashboard, so it simply counts as "already seen".
+    """
+    try:
+        row = fetch_one("SELECT tour_completed_at FROM users WHERE user_id = %s", (user_id,))
+    except (pymysql.err.OperationalError, pymysql.err.ProgrammingError):
+        return False
+    return bool(row) and "tour_completed_at" in row and row["tour_completed_at"] is None
+
+
+@main.route("/tour/complete", methods=["POST"])
+@login_required
+def complete_tour():
+    """Record that the tour was finished or skipped, so it never opens again.
+
+    Called by the page with the CSRF token in a header. Only the first call
+    changes anything; replaying the tour from Help leaves the date alone.
+    """
+    try:
+        execute(
+            "UPDATE users SET tour_completed_at = CURRENT_TIMESTAMP "
+            "WHERE user_id = %s AND tour_completed_at IS NULL",
+            (session["user_id"],),
+        )
+    except (pymysql.err.OperationalError, pymysql.err.ProgrammingError):
+        pass  # a database without migration 002: nothing to record
+    return "", 204
 
 
 @main.route("/analytics")
@@ -381,13 +425,14 @@ def scan_subscription():
         return (
             render_template(
                 "scan.html",
-                title="Scan a screenshot",
+                title="Scan screenshots",
                 ocr_ready=ocr_ready,
                 ocr_message=ocr_message,
                 install_hint=hint,
                 accept=uploads.ACCEPT_ATTRIBUTE,
                 max_mb=uploads.MAX_UPLOAD_BYTES // (1024 * 1024),
                 max_batch=batch.MAX_BATCH,
+                max_total_mb=batch.MAX_BATCH_BYTES // (1024 * 1024),
             ),
             status,
         )
@@ -436,7 +481,7 @@ def scan_subscription():
         return (
             render_template(
                 "scan.html",
-                title="Scan a screenshot",
+                title="Scan screenshots",
                 ocr_ready=ocr_ready,
                 ocr_message=ocr_message,
                 accept=uploads.ACCEPT_ATTRIBUTE,
@@ -535,13 +580,14 @@ def _scan_batch(files: list, engine: str):
             return (
                 render_template(
                     "scan.html",
-                    title="Scan a screenshot",
+                    title="Scan screenshots",
                     ocr_ready=False,
                     ocr_message=str(exc),
                     install_hint=exc.hint,
                     accept=uploads.ACCEPT_ATTRIBUTE,
                     max_mb=uploads.MAX_UPLOAD_BYTES // (1024 * 1024),
                     max_batch=batch.MAX_BATCH,
+                    max_total_mb=batch.MAX_BATCH_BYTES // (1024 * 1024),
                 ),
                 503,
             )
@@ -632,7 +678,7 @@ def save_scan_batch():
     if problems:
         return review_again(
             f"Nothing has been saved yet: {problems} "
-            f"{'card needs' if problems == 1 else 'cards need'} fixing first. "
+            f"{'row needs' if problems == 1 else 'rows need'} fixing first. "
             "They are marked below."
         )
 

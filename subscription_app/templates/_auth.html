@@ -1,0 +1,32 @@
+{#
+  The layout shared by sign-in and register: a brand panel beside the form.
+  Pages extend this and fill `auth_form`.
+#}
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+
+{% block shell %}
+<div class="auth">
+    <aside class="auth-aside">
+        <a class="brand" href="{{ url_for('main.home') }}">
+            <span class="brand-mark">{{ icon("logo", 18) }}</span>
+            SubTrack
+        </a>
+        <div class="auth-pitch">
+            <h2>Every subscription you pay for, in one calm place.</h2>
+            <ul class="auth-points">
+                <li>{{ icon("wallet") }}<span>See what you spend each month and each year, by category.</span></li>
+                <li>{{ icon("clock") }}<span>Know what renews this week before the money leaves.</span></li>
+                <li>{{ icon("scan") }}<span>Add up to twenty at once from screenshots of your billing pages.</span></li>
+            </ul>
+        </div>
+        <p class="hero-sub">Screenshots are read and discarded. Nothing but the numbers is kept.</p>
+    </aside>
+
+    <main id="main" class="auth-main">
+        <div class="auth-card">
+            {% block auth_form %}{% endblock %}
+        </div>
+    </main>
+</div>
+{% endblock %}

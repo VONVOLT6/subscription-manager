@@ -83,7 +83,11 @@ class TestUploadPage:
     def test_shows_the_form_when_ocr_is_available(self, auth_client, ocr_ready):
         page = auth_client.get("/subscriptions/scan").get_data(as_text=True)
         assert 'type="file"' in page
-        assert "What works best" in page
+        # The tips panel was removed on request; "what happens next" lives in
+        # the info button beside the title instead.
+        assert "What works best" not in page
+        assert 'class="info-btn"' in page
+        assert "What happens next" in page
         # The privacy promise is part of the feature, so it is pinned here.
         assert "never saved" in page  # the privacy promise, wrapped in the HTML
 

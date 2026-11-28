@@ -1,29 +1,50 @@
 {#
-  Upload a screenshot to read a subscription out of it.
+  Upload up to twenty screenshots to read subscriptions out of them.
 
-  The page is honest about what it can do. OCR is not reliable enough to
-  promise a result, so the copy says "usually" rather than "will", and the
-  guidance below the field is concrete about which images work — that does
-  more for the success rate than any wording on the button.
+  The drop zone wraps an ordinary <input type="file" multiple>, so the page
+  works without JavaScript. With it, chosen files show as thumbnails that can
+  be removed one by one, and the page checks the count and sizes before
+  anything is sent. Thumbnails are local previews in the browser; nothing is
+  uploaded until "Read" is pressed.
 #}
 {% extends "base.html" %}
+{% from "_icons.html" import icon %}
 
 {% block content %}
 <header class="page-header">
     <div>
-        <h1>Scan a screenshot</h1>
-        <p class="page-subtitle">Read a subscription's price and renewal date out of a picture, then check it before saving.</p>
+        <a class="eyebrow" href="{{ url_for('main.subscriptions') }}">← Subscriptions</a>
+        <div class="title-row">
+            <h1>Scan screenshots</h1>
+            {#
+              A toggletip: hover on a computer, tap on a phone, or focus with
+              the keyboard. The text is in the page either way, so a screen
+              reader finds it through aria-describedby.
+            #}
+            <span class="info" data-info>
+                <button type="button" class="info-btn" aria-label="What happens next"
+                        aria-expanded="false" aria-controls="scan-next" aria-describedby="scan-next">i</button>
+                <span class="info-pop" id="scan-next" role="tooltip">
+                    <strong>What happens next</strong>
+                    Nothing is saved automatically. One image opens the add form
+                    with the fields filled in. Several open a review list, one row
+                    per screenshot, each field marked by how sure the reading was.
+                    Pick a category and status, untick any you do not want, and
+                    save them together.
+                </span>
+            </span>
+        </div>
+        <p class="page-subtitle">Read subscriptions out of your billing screenshots, then check them before saving.</p>
     </div>
-    <a class="btn secondary" href="{{ url_for('main.subscriptions') }}">Back</a>
 </header>
 
 {% if not ocr_ready %}
-    {# Tesseract is a separate program, so this is a setup problem, not a bug.
-       Same treatment as a missing database: say what to run. #}
-    <section class="panel">
-        <h2 class="panel-heading">Screenshot scanning is not set up</h2>
+    {# Tesseract is a separate program, so this is a setup problem, not a bug. #}
+    <section class="card notice">
+        <span class="chip chip-warning notice-code">Setup needed</span>
+        <h1>Screenshot scanning is not set up</h1>
         <p class="muted">{{ ocr_message }}</p>
-        {% if install_hint %}<pre class="setup-hint">{{ install_hint }}</pre>{% endif %}
+        {% if install_hint %}<pre>{{ install_hint }}</pre>{% endif %}
         <p class="muted">
             Everything else works without it. You can
             <a href="{{ url_for('main.add_subscription') }}">add a subscription by hand</a>
@@ -31,70 +52,64 @@
         </p>
     </section>
 {% else %}
-<div class="scan-layout">
-    <section class="panel">
-        <form method="POST" enctype="multipart/form-data" class="scan-form">
+<div class="scan-main">
+    <section class="card">
+        <form method="POST" enctype="multipart/form-data" class="scan-form" data-scan-form
+              data-max-files="{{ max_batch }}" data-max-file-mb="{{ max_mb }}" data-max-total-mb="{{ max_total_mb }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
-            <label class="scan-field">
-                <span class="scan-field-label">Screenshots or photos</span>
-                <input type="file" name="screenshot" accept="{{ accept }}" required multiple
-                       data-scan-input>
-                <small class="muted">
-                    One, or up to {{ max_batch }} at once to import several subscriptions.
-                    PNG, JPEG or WebP, up to {{ max_mb }} MB each.
-                </small>
+            <label class="dropzone" data-dropzone>
+                <span class="dropzone-icon">{{ icon("upload", 26) }}</span>
+                <strong>Drop screenshots here, or click to choose</strong>
+                <small>Up to {{ max_batch }} at once · PNG, JPEG or WebP · {{ max_mb }} MB each</small>
+                <input type="file" name="screenshot" accept="{{ accept }}" required multiple data-scan-input>
             </label>
 
+            <div class="picked" data-picked hidden>
+                <div class="picked-head">
+                    <div>
+                        <strong data-picked-count>0 screenshots</strong>
+                        <div class="faint num" data-picked-size></div>
+                        <div class="meter" data-picked-meter><span></span></div>
+                    </div>
+                    <button type="button" class="btn btn-ghost btn-sm" data-picked-clear>Clear all</button>
+                </div>
+                <p class="toast toast-warning" data-picked-problem hidden></p>
+                <ul class="thumbs" data-thumbs></ul>
+            </div>
+
             <p class="scan-privacy">
-                Images are read and then discarded. They are never saved to the
-                server, and neither is the text taken from them — only the price,
-                date and service name found, so you can see later where a
-                figure came from.
+                {{ icon("lock", 18) }}
+                <span>
+                    Images are read and then discarded. They are never saved to the
+                    server, and neither is the text taken from them — only the price,
+                    date and service name found, so you can see later where a
+                    figure came from.
+                </span>
             </p>
 
-            <div class="form-actions">
-                <button class="btn primary" type="submit" data-scan-submit>Read the images</button>
+            <div class="form-actions" style="margin-top: 18px">
+                <button class="btn btn-primary" type="submit" data-scan-submit>{{ icon("scan", 18) }}<span>Read the images</span></button>
+                <a class="btn btn-ghost" href="{{ url_for('main.add_subscription') }}">Add by hand instead</a>
             </div>
         </form>
     </section>
 
-    <section class="panel scan-guide">
-        <h2 class="panel-heading">What works best</h2>
-        <ul class="scan-list">
-            <li><strong>A screenshot beats a photo.</strong> Text in a screenshot is sharp; a photo of a screen adds glare and blur.</li>
-            <li><strong>Try the billing page</strong> in the app or on the website — Netflix's "Membership &amp; Billing", Spotify's "Your plan", Google One's "Manage membership".</li>
-            <li><strong>A payment email or bank message</strong> works too, as long as the amount and date are both visible.</li>
-            <li><strong>Include the price and the date together.</strong> Cropping to just the price loses the renewal date.</li>
-            <li><strong>Dark mode is fine.</strong> Light text on black is inverted before reading.</li>
-        </ul>
+</div>
 
-        <h2 class="panel-heading">What it reads</h2>
-        <p class="muted">
-            The service name, the price, the billing period, the renewal date
-            and whether the subscription is active. An annual price is divided
-            into a monthly one, because that is what this app stores.
-        </p>
-        <p class="muted">
-            Nothing is saved automatically. You get the add form with the
-            fields filled in, each marked with how certain the reading was, and
-            you correct anything wrong before saving.
-        </p>
-        <p class="muted">
-            With several images you get one card per screenshot on a single
-            page. Untick any you do not want; the rest are saved together, and
-            if one card has a problem nothing is saved until it is fixed.
-        </p>
-    </section>
+<div class="busy" data-busy role="status" aria-live="polite">
+    <div class="busy-card">
+        <span class="spinner" aria-hidden="true"></span>
+        <strong data-busy-text>Reading the images…</strong>
+        <span class="faint">Usually a few seconds. Please keep this page open.</span>
+    </div>
 </div>
 {% endif %}
 
 {% if scan is defined and scan %}
-    {# Reached when the image was read but nothing useful was found. Showing
-       the raw text is the fastest way for someone to tell a bad screenshot
-       from a parsing gap — and if it is a parsing gap, it is worth reporting. #}
-    <section class="panel">
-        <h2 class="panel-heading">The text read from that image</h2>
+    {# Reached when the image was read but nothing useful was found. #}
+    <section class="card" style="margin-top: 20px">
+        <div class="section-title"><h2>The text read from that image</h2></div>
         {% if scan.text %}
             <pre class="ocr-text">{{ scan.text }}</pre>
             <p class="muted">
@@ -105,8 +120,8 @@
         {% else %}
             <p class="muted">No text at all could be read from that image.</p>
         {% endif %}
-        <div class="form-actions">
-            <a class="btn primary" href="{{ url_for('main.add_subscription') }}">Add it by hand</a>
+        <div class="form-actions" style="margin-top: 14px">
+            <a class="btn btn-primary" href="{{ url_for('main.add_subscription') }}">Add it by hand</a>
         </div>
     </section>
 {% endif %}

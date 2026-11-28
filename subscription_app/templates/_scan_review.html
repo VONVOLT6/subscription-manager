@@ -38,7 +38,5 @@
 {% endmacro %}
 
 {% macro found_pill(review) %}
-<span class="pill {{ 'warning-pill' if review.needs_attention else 'success-pill' }}">
-    {{ review.found_count }} of {{ review.total }} fields
-</span>
+<span class="chip {{ 'chip-warning' if review.needs_attention else 'chip-success' }}">{{ review.found_count }} of {{ review.total }} read</span>
 {% endmacro %}

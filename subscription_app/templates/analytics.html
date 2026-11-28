@@ -1,48 +1,96 @@
+{#
+  Charts in plain HTML and CSS rather than <canvas>: they follow the theme,
+  stay sharp at any zoom, never overlap their own labels, and a screen
+  reader reads them as the lists they are.
+#}
 {% extends "base.html" %}
+{% from "_icons.html" import icon %}
 
 {% block content %}
+{% set spend_total = chart_values | sum %}
+{% set status_total = status_values | sum %}
+{% set trend_max = (trend_values | max) if trend_values else 0 %}
+{% set status_series = {"Active": "var(--success)", "Expired": "var(--warning)", "Cancelled": "var(--danger)"} %}
+
 <header class="page-header">
     <div>
         <h1>Analytics</h1>
+        <p class="page-subtitle">Where your money goes, and what is coming up.</p>
     </div>
-    <a class="btn primary" href="{{ url_for('main.add_subscription') }}">+ Add Subscription</a>
 </header>
 
-<section class="analytics-grid analytics-reveal">
-    <div class="panel analytics-card analytics-wide">
-        <div class="panel-heading">
-            <div>
-                <h2>Spending by category</h2>
-                <p>Active subscriptions only</p>
-            </div>
+<div class="analytics">
+    <section class="card">
+        <div class="section-title">
+            <h2>Spending by category</h2>
+            <p class="num">{{ spend_total | inr }} a month, active only</p>
         </div>
-        <canvas id="expenseChart"
-                data-labels='{{ chart_labels|tojson }}'
-                data-values='{{ chart_values|tojson }}'></canvas>
-    </div>
+        {% if spend_total %}
+        <ul class="bars">
+            {% for label in chart_labels %}
+            {% set value = chart_values[loop.index0] %}
+            <li style="--series: var(--c{{ (loop.index0 % 6) + 1 }}); --share: {{ (value / spend_total * 100) | round(1) }}%">
+                <div class="bar-head">
+                    <span><i class="swatch"></i>{{ label }}</span>
+                    <span class="num">{{ value | inr }} <span class="faint">· {{ (value / spend_total * 100) | round | int }}%</span></span>
+                </div>
+                <div class="bar-track"><div class="bar-fill"></div></div>
+            </li>
+            {% endfor %}
+        </ul>
+        {% else %}
+        <div class="empty"><p>No active subscriptions to chart yet.</p></div>
+        {% endif %}
+    </section>
 
-    <div class="panel analytics-card">
-        <div class="panel-heading">
-            <div>
-                <h2>Payment Status Split</h2>
-                <p>Active, expired, and cancelled records</p>
-            </div>
+    <section class="card">
+        <div class="section-title">
+            <h2>Status split</h2>
+            <p class="num">{{ status_total }} {{ "subscription" if status_total == 1 else "subscriptions" }}</p>
         </div>
-        <canvas id="statusDonut"
-                data-labels='{{ status_labels|tojson }}'
-                data-values='{{ status_values|tojson }}'></canvas>
-    </div>
+        {% if status_total %}
+        <div class="segments" role="img"
+             aria-label="{% for label in status_labels %}{{ label }} {{ status_values[loop.index0] }}{% if not loop.last %}, {% endif %}{% endfor %}">
+            {% for label in status_labels %}
+            <span class="segment" style="--series: {{ status_series.get(label, 'var(--c4)') }}; --share: {{ status_values[loop.index0] }}"></span>
+            {% endfor %}
+        </div>
+        <ul class="legend">
+            {% for label in status_labels %}
+            {% set value = status_values[loop.index0] %}
+            <li style="--series: {{ status_series.get(label, 'var(--c4)') }}">
+                <i class="swatch"></i>{{ label }}
+                <strong class="num">{{ value }} <span class="faint">· {{ (value / status_total * 100) | round | int }}%</span></strong>
+            </li>
+            {% endfor %}
+        </ul>
+        {% else %}
+        <div class="empty"><p>No subscriptions yet.</p></div>
+        {% endif %}
+    </section>
 
-    <div class="panel analytics-card analytics-wide">
-        <div class="panel-heading">
-            <div>
-                <h2>Renewal Flow</h2>
-                <p>Upcoming renewal expense trend for the next six months</p>
-            </div>
+    <section class="card wide">
+        <div class="section-title">
+            <h2>Renewals over the next six months</h2>
+            <p>What falls due each month</p>
         </div>
-        <canvas id="renewalWorm"
-                data-labels='{{ trend_labels|tojson }}'
-                data-values='{{ trend_values|tojson }}'></canvas>
-    </div>
-</section>
+        {% if trend_values | sum %}
+        <ol class="columns">
+            {% for label in trend_labels %}
+            {% set value = trend_values[loop.index0] %}
+            <li class="column" style="--share: {{ (value / trend_max * 100 if trend_max else 0) | round(1) }}%">
+                <span class="column-value num">{{ value | inr }}</span>
+                <span class="column-track"><span class="column-bar"></span></span>
+                <span class="column-label">{{ label }}</span>
+            </li>
+            {% endfor %}
+        </ol>
+        {% else %}
+        <div class="empty">
+            {{ icon("calendar", 28) }}
+            <p>Nothing renews in the next six months.</p>
+        </div>
+        {% endif %}
+    </section>
+</div>
 {% endblock %}

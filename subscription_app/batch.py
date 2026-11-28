@@ -32,13 +32,14 @@ from typing import Any
 
 from .extract import ScanResult
 
-#: The most images one upload may carry. Each costs a second or two of OCR,
-#: and ten covers a typical household's subscriptions in one pass.
-MAX_BATCH = 10
+#: The most images one upload may carry. Twenty covers everything most people
+#: pay for in one pass; reading them takes a few seconds, four at a time.
+MAX_BATCH = 20
 
 #: The total size of one batch upload. Each image is still held to the single
-#: upload limit; this caps the request as a whole.
-MAX_BATCH_BYTES = 25 * 1024 * 1024
+#: upload limit; this caps the request as a whole. Twenty screenshots are
+#: rarely 20 MB together, but phone photos of a screen run to several MB each.
+MAX_BATCH_BYTES = 50 * 1024 * 1024
 
 #: The fields a card edits, as named in the single add form.
 FORM_FIELDS = ("service_name", "category_id", "monthly_cost", "renewal_date", "payment_status", "notes")

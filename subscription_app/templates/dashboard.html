@@ -1,103 +1,150 @@
 {% extends "base.html" %}
+{% from "_icons.html" import icon, avatar, reminder, status %}
 
 {% block content %}
+{% set has_any = total_active or recent_subscriptions %}
+{% set due_total = upcoming_renewals | sum(attribute="monthly_cost") %}
+{% if show_tour %}
+{# A new account's first visit: main.js opens the tour, once. #}
+<div data-tour-auto data-tour-name="{{ session.username }}" hidden></div>
+{% endif %}
+
 <header class="page-header">
     <div>
-        <h1>Dashboard</h1>
+        <span class="eyebrow">{{ today.strftime("%A, %d %B") }}</span>
+        <h1>Hello, {{ session.username }}</h1>
     </div>
-    <a class="btn primary" href="{{ url_for('main.add_subscription') }}">+ Add Subscription</a>
 </header>
 
-<section class="stats-grid">
-    <article class="stat-card">
-        <span>Active Subscriptions</span>
-        <strong>{{ total_active }}</strong>
-        <small>Currently paid or renewing</small>
-    </article>
-    <article class="stat-card">
-        <span>Monthly Spending</span>
-        <strong>Rs. {{ "%.2f"|format(monthly_spending) }}</strong>
-        <small>Recurring monthly total</small>
-    </article>
-    <article class="stat-card">
-        <span>Yearly Estimate</span>
-        <strong>Rs. {{ "%.2f"|format(total_yearly) }}</strong>
-        <small>Projected annual cost</small>
-    </article>
-    <article class="stat-card">
-        <span>Renewals This Week</span>
-        <strong>{{ upcoming_renewals|length }}</strong>
-        <small>Needs attention soon</small>
-    </article>
-</section>
-
-<section class="dashboard-grid">
-    <div class="panel chart-panel">
-        <div class="panel-heading">
-            <div>
-                <h2>Monthly spending</h2>
-                <p>By category</p>
-            </div>
-        </div>
-        <canvas id="expenseChart"
-                data-labels='{{ chart_labels|tojson }}'
-                data-values='{{ chart_values|tojson }}'></canvas>
+{% if not has_any %}
+<section class="card empty">
+    <span class="dropzone-icon">{{ icon("sparkle", 26) }}</span>
+    <h2>Add your first subscriptions</h2>
+    <p>Screenshot your billing pages and scan up to twenty at once, or add one by hand.</p>
+    <div class="form-actions">
+        <a class="btn btn-primary" href="{{ url_for('main.scan_subscription') }}">{{ icon("scan", 18) }}Scan screenshots</a>
+        <a class="btn btn-secondary" href="{{ url_for('main.add_subscription') }}" data-tour="add">{{ icon("plus", 18) }}Add by hand</a>
     </div>
+</section>
+{% else %}
 
-    <div class="panel">
-        <div class="panel-heading">
-            <div>
-                <h2>Renewing soon</h2>
-                <p>Next 7 days</p>
-            </div>
-        </div>
-        <div class="alert-list">
-            {% for item in upcoming_renewals %}
-                <div class="renewal-alert">
-                    <strong>{{ item.service_name }}</strong>
-                    <span>{{ item.renewal_date.strftime("%d %b %Y") }} | {{ days_until(item.renewal_date) }} days left | Rs. {{ "%.2f"|format(item.monthly_cost) }}</span>
-                </div>
-            {% else %}
-                <p class="muted">No renewals due in the next 7 days.</p>
-            {% endfor %}
-        </div>
+<section class="hero" aria-label="Monthly spending">
+    <div>
+        <span class="hero-label">You spend every month</span>
+        <p class="hero-amount num">{{ monthly_spending | inr }}<small> / month</small></p>
+        <p class="hero-sub num">
+            {{ total_yearly | inr }} a year across {{ total_active }} active
+            {{ "subscription" if total_active == 1 else "subscriptions" }}.
+        </p>
+    </div>
+    <div class="hero-actions">
+        <a class="btn btn-light" href="{{ url_for('main.scan_subscription') }}">{{ icon("scan", 18) }}Scan screenshots</a>
+        <a class="btn btn-outline-light" href="{{ url_for('main.add_subscription') }}" data-tour="add">{{ icon("plus", 18) }}Add</a>
     </div>
 </section>
 
-<section class="panel">
-    <div class="panel-heading">
+<section class="metrics">
+    <article class="card metric">
+        <span class="metric-icon">{{ icon("list", 22) }}</span>
         <div>
-            <h2>Recently added</h2>
+            <div class="metric-value num">{{ total_active }}</div>
+            <div class="metric-label">Active subscriptions</div>
         </div>
-        <a href="{{ url_for('main.subscriptions') }}">View all</a>
-    </div>
-    <div class="table-wrap">
-        <table>
-            <thead>
-                <tr>
-                    <th>Service</th>
-                    <th>Category</th>
-                    <th>Cost</th>
-                    <th>Renewal</th>
-                    <th>Status</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for sub in recent_subscriptions %}
-                <tr>
-                    <td>{{ sub.service_name }}</td>
-                    <td>{{ sub.category_name }}</td>
-                    <td>Rs. {{ "%.2f"|format(sub.monthly_cost) }}</td>
-                    <td>{{ sub.renewal_date.strftime("%d %b %Y") }}</td>
-                    <td><span class="status {{ sub.payment_status|lower }}">{{ sub.payment_status }}</span></td>
-                </tr>
-                {% else %}
-                <tr>
-                    <td colspan="5" class="muted">No subscriptions added yet.</td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
-    </div>
+    </article>
+    <article class="card metric">
+        <span class="metric-icon amber">{{ icon("clock", 22) }}</span>
+        <div>
+            <div class="metric-value num">{{ due_total | inr }}</div>
+            <div class="metric-label">
+                Renews in the next 7 days{% if upcoming_renewals %} ({{ upcoming_renewals | length }}){% endif %}
+            </div>
+        </div>
+    </article>
+    <article class="card metric">
+        <span class="metric-icon green">{{ icon("wallet", 22) }}</span>
+        <div>
+            <div class="metric-value num">
+                {{ (monthly_spending / total_active if total_active else 0) | inr }}
+            </div>
+            <div class="metric-label">Average per subscription, monthly</div>
+        </div>
+    </article>
 </section>
+
+<div class="grid-2">
+    <section class="card">
+        <div class="section-title">
+            <h2>Renewing this week</h2>
+            <p>Next 7 days</p>
+        </div>
+        {% if upcoming_renewals %}
+        <ul class="rows">
+            {% for item in upcoming_renewals %}
+            <li class="row">
+                {{ avatar(item.service_name) }}
+                <div>
+                    <span class="row-title">{{ item.service_name }}</span>
+                    <span class="row-meta">
+                        {{ icon("calendar", 14) }}{{ item.renewal_date.strftime("%d %b") }}
+                        {{ reminder(item) }}
+                    </span>
+                </div>
+                <span class="row-amount num">{{ item.monthly_cost | inr }}</span>
+            </li>
+            {% endfor %}
+        </ul>
+        {% else %}
+        <div class="empty">
+            {{ icon("check", 28) }}
+            <p>Nothing renews in the next 7 days.</p>
+        </div>
+        {% endif %}
+    </section>
+
+    <section class="card">
+        <div class="section-title">
+            <h2>Where it goes</h2>
+            <p>Active, per month</p>
+        </div>
+        {% set spend_total = chart_values | sum %}
+        {% if spend_total %}
+        <ul class="bars">
+            {% for label in chart_labels %}
+            {% set value = chart_values[loop.index0] %}
+            {% if value %}
+            <li style="--series: var(--c{{ (loop.index0 % 6) + 1 }}); --share: {{ (value / spend_total * 100) | round(1) }}%">
+                <div class="bar-head">
+                    <span><i class="swatch"></i>{{ label }}</span>
+                    <span class="num">{{ value | inr }} <span class="faint">· {{ (value / spend_total * 100) | round | int }}%</span></span>
+                </div>
+                <div class="bar-track"><div class="bar-fill"></div></div>
+            </li>
+            {% endif %}
+            {% endfor %}
+        </ul>
+        {% else %}
+        <div class="empty"><p>No active spending yet.</p></div>
+        {% endif %}
+    </section>
+</div>
+
+<section class="card">
+    <div class="section-title">
+        <h2>Recently added</h2>
+        <a href="{{ url_for('main.subscriptions') }}">See all {{ icon("arrow", 16) }}</a>
+    </div>
+    <ul class="rows">
+        {% for sub in recent_subscriptions %}
+        <li class="row">
+            {{ avatar(sub.service_name) }}
+            <div>
+                <span class="row-title">{{ sub.service_name }}</span>
+                <span class="row-meta">{{ sub.category_name }} · renews {{ sub.renewal_date.strftime("%d %b %Y") }} {{ status(sub.payment_status) }}</span>
+            </div>
+            <span class="row-amount num">{{ sub.monthly_cost | inr }}<small>per month</small></span>
+        </li>
+        {% endfor %}
+    </ul>
+</section>
+{% endif %}
 {% endblock %}

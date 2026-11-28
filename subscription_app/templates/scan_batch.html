@@ -1,75 +1,130 @@
 {#
-  Review several scanned screenshots at once: one card per image, one form,
-  one Save.
+  Review up to twenty scanned screenshots: one compact row per image, one
+  form, one Save.
 
-  Each card is the single review in miniature: what was found and how sure,
-  then the ordinary fields, with category and status left on "Choose" because
-  a picture never states them. Saving is all-or-nothing (see
-  routes.save_scan_batch), so a card with a problem sends the whole page back
-  with that card marked and nothing written.
+  Each row holds the ordinary fields, with category and status left on
+  "Choose" because a picture never states them. A coloured underline on each
+  field says how sure the scan was; "What was read" opens the evidence. The
+  toolbar (JavaScript only) fills a category or status into every ticked row
+  that still lacks one, so twenty rows do not mean forty dropdowns.
 
-  Cards that could not be used — not an image, or no subscription found —
-  are listed separately and are not part of the form.
+  Saving is all-or-nothing (see routes.save_scan_batch): a row with a problem
+  sends the page back with that row marked and nothing written.
+
+  Rows that could not be used — not an image, or nothing found — are listed
+  separately and are not part of the form.
 #}
 {% extends "base.html" %}
+{% from "_icons.html" import icon %}
 {% from "_scan_review.html" import findings, found_pill %}
+
+{% macro level_of(review, label) -%}
+    {%- set found = review.rows | selectattr("label", "equalto", label) | list -%}
+    {{- found[0].level if found else "none" -}}
+{%- endmacro %}
+
+{% macro hint_of(review, label) -%}
+    {%- set found = review.rows | selectattr("label", "equalto", label) | list -%}
+    {%- if found and found[0].value is not none -%}
+        Read as {{ found[0].level_word }}{% if found[0].evidence %}: {{ found[0].evidence }}{% endif %}
+    {%- else -%}
+        Not in the picture
+    {%- endif -%}
+{%- endmacro %}
 
 {% block content %}
 {% set usable = cards | selectattr("usable") | list %}
 {% set skipped = cards | rejectattr("usable") | list %}
+
 <header class="page-header">
     <div>
+        <a class="eyebrow" href="{{ url_for('main.scan_subscription') }}">← Scan screenshots</a>
         <h1>{{ title }}</h1>
         <p class="page-subtitle">
             {{ usable | length }} of {{ cards | length }} screenshots had something to save.
-            Check every card, untick any you do not want, then save them together.
+            Nothing is saved until you press Save.
         </p>
     </div>
-    <a class="btn secondary" href="{{ url_for('main.scan_subscription') }}">Scan other images</a>
+    <div class="review-summary" aria-live="polite">
+        <span class="chip chip-success" data-count-ready>{{ usable | length }} ticked</span>
+        <span class="chip chip-warning" data-count-needs hidden></span>
+        {% if skipped %}<span class="chip chip-muted">{{ skipped | length }} not imported</span>{% endif %}
+    </div>
 </header>
 
 {% if usable %}
-<form method="POST" action="{{ url_for('main.save_scan_batch') }}" class="batch-form">
+<form method="POST" action="{{ url_for('main.save_scan_batch') }}" data-review-form>
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
-    {% for card in usable %}
-    {% set n = card.index %}
-    <section class="panel batch-card{% if card.errors %} batch-card-error{% endif %}" id="card-{{ n }}">
-        <input type="hidden" name="cards" value="{{ n }}">
-        <input type="hidden" name="{{ card.field_name('filename') }}" value="{{ card.filename }}">
-        <input type="hidden" name="{{ card.field_name('review') }}" value="{{ card.review | tojson | forceescape }}">
-        {% if card.scan_id %}
-            <input type="hidden" name="{{ card.field_name('scan_id') }}" value="{{ card.scan_id }}">
-        {% endif %}
+    <div class="review-toolbar" data-bulk hidden>
+        <label class="check-all">
+            <input type="checkbox" data-check-all>
+            <span>Tick all</span>
+        </label>
+        <label>Category for ticked rows
+            <select data-bulk-category>
+                <option value="">Leave as is</option>
+                {% for category in categories %}
+                <option value="{{ category.category_id }}">{{ category.category_name }}</option>
+                {% endfor %}
+            </select>
+        </label>
+        <label>Status for ticked rows
+            <select data-bulk-status>
+                <option value="">Leave as is</option>
+                <option value="Active">Active</option>
+                <option value="Expired">Expired</option>
+                <option value="Cancelled">Cancelled</option>
+            </select>
+        </label>
+        <button type="button" class="btn btn-secondary" data-bulk-apply>Apply</button>
+        <span class="toolbar-note">Fills only the rows where that field is still empty, so nothing you have picked is overwritten.</span>
+    </div>
 
-        <header class="batch-card-header">
-            <label class="batch-include">
-                <input type="checkbox" name="include" value="{{ n }}" {% if card.include %}checked{% endif %}
-                       data-batch-include>
-                <span class="batch-filename">{{ card.filename }}</span>
-            </label>
-            {{ found_pill(card.review) }}
-        </header>
+    <ul class="legend-inline" aria-label="How sure each reading is">
+        <li style="--level: var(--success)"><i></i>Certain</li>
+        <li style="--level: var(--warning)"><i></i>Likely</li>
+        <li style="--level: var(--danger)"><i></i>A guess</li>
+        <li style="--level: var(--border-strong)"><i></i>Not in the picture: yours to fill in</li>
+    </ul>
 
-        {% if card.errors %}
-        <ul class="batch-errors" role="alert">
-            {% for message in card.errors %}<li>{{ message }}</li>{% endfor %}
-        </ul>
-        {% endif %}
+    <div class="review-list">
+        <div class="review-head" aria-hidden="true">
+            <span></span><span>Screenshot</span><span>Service</span><span>Category</span>
+            <span>Monthly ₹</span><span>Renews</span><span>Status</span>
+        </div>
 
-        <div class="batch-card-body">
-            <div class="batch-findings">
-                {{ findings(card.review) }}
-            </div>
+        {% for card in usable %}
+        {% set n = card.index %}
+        <div class="review-row{% if card.errors %} is-error{% endif %}{% if not card.include %} is-off{% endif %}"
+             id="row-{{ n }}" data-review-row>
+            <input type="hidden" name="cards" value="{{ n }}">
+            <input type="hidden" name="{{ card.field_name('filename') }}" value="{{ card.filename }}">
+            <input type="hidden" name="{{ card.field_name('review') }}" value="{{ card.review | tojson | forceescape }}">
+            {% if card.scan_id %}
+                <input type="hidden" name="{{ card.field_name('scan_id') }}" value="{{ card.scan_id }}">
+            {% endif %}
 
-            <div class="form-grid two-column batch-fields">
-                <label>Service Name
-                    <input type="text" name="{{ card.field_name('service_name') }}"
-                           value="{{ card.values.service_name }}" placeholder="Netflix" data-batch-required>
+            <div class="review-main">
+                <div class="review-pick">
+                    <input type="checkbox" name="include" aria-label="Save {{ card.filename }}"
+                           value="{{ n }}" {% if card.include %}checked{% endif %} data-batch-include>
+                </div>
+                <div class="review-file">
+                    <strong title="{{ card.filename }}">{{ card.filename }}</strong>
+                    {{ found_pill(card.review) }}
+                </div>
+
+                <label class="cell-svc" data-level="{{ level_of(card.review, 'Service name') }}"
+                       title="{{ hint_of(card.review, 'Service name') }}">
+                    <span class="cell-label">Service</span>
+                    <input type="text" name="{{ card.field_name('service_name') }}" maxlength="100"
+                           value="{{ card.values.service_name }}" placeholder="Service name" data-batch-required>
                 </label>
 
-                <label>Category
-                    <select name="{{ card.field_name('category_id') }}" data-batch-required>
+                <label class="cell-cat" data-level="none" title="A screenshot never states a category">
+                    <span class="cell-label">Category</span>
+                    <select name="{{ card.field_name('category_id') }}" data-batch-required data-field="category">
                         {% if not card.values.category_id %}
                             <option value="" selected>Choose a category</option>
                         {% endif %}
@@ -82,18 +137,24 @@
                     </select>
                 </label>
 
-                <label>Monthly Cost
-                    <input type="number" name="{{ card.field_name('monthly_cost') }}" min="0" step="0.01"
-                           value="{{ card.values.monthly_cost }}" placeholder="499" data-batch-required>
+                <label class="cell-cost" data-level="{{ level_of(card.review, 'Monthly cost') }}"
+                       title="{{ hint_of(card.review, 'Monthly cost') }}">
+                    <span class="cell-label">Monthly ₹</span>
+                    <input type="number" name="{{ card.field_name('monthly_cost') }}" min="0" step="0.01" inputmode="decimal"
+                           value="{{ card.values.monthly_cost }}" placeholder="499" class="num" data-batch-required>
                 </label>
 
-                <label>Renewal Date
+                <label class="cell-date" data-level="{{ level_of(card.review, 'Renewal date') }}"
+                       title="{{ hint_of(card.review, 'Renewal date') }}">
+                    <span class="cell-label">Renews</span>
                     <input type="date" name="{{ card.field_name('renewal_date') }}"
                            value="{{ card.values.renewal_date }}" data-batch-required>
                 </label>
 
-                <label>Payment Status
-                    <select name="{{ card.field_name('payment_status') }}" data-batch-required>
+                <label class="cell-stat" data-level="{{ level_of(card.review, 'Payment status') }}"
+                       title="{{ hint_of(card.review, 'Payment status') }}">
+                    <span class="cell-label">Status</span>
+                    <select name="{{ card.field_name('payment_status') }}" data-batch-required data-field="status">
                         {% if not card.values.payment_status %}
                             <option value="" selected>Choose a status</option>
                         {% endif %}
@@ -104,51 +165,71 @@
                         {% endfor %}
                     </select>
                 </label>
-
-                <label>Notes
-                    <input type="text" name="{{ card.field_name('notes') }}" value="{{ card.values.notes }}"
-                           placeholder="Family plan, student discount">
-                </label>
             </div>
+
+            {% if card.errors %}
+            <ul class="review-errors" role="alert">
+                {% for message in card.errors %}<li>{{ message }}</li>{% endfor %}
+            </ul>
+            {% endif %}
+
+            <details class="review-more" {% if card.errors %}open{% endif %}>
+                <summary>
+                    {{ icon("chevron", 16) }}What was read{% if card.review.warnings %} · {{ card.review.warnings | length }} to check{% endif %}
+                </summary>
+                <div class="review-detail">
+                    <div>{{ findings(card.review) }}</div>
+                    <label>Notes <span class="faint">(optional)</span>
+                        <input type="text" name="{{ card.field_name('notes') }}" maxlength="255"
+                               value="{{ card.values.notes }}" placeholder="Family plan, student discount">
+                    </label>
+                </div>
+            </details>
         </div>
-    </section>
-    {% endfor %}
+        {% endfor %}
+    </div>
 
-    <p class="scan-rule">
-        Only what is actually in each picture has been filled in. Category and
-        status are left for you on every card, because a screenshot never
-        states the category, and a status only rarely.
-    </p>
-
-    <div class="form-actions batch-actions">
-        <button class="btn primary" type="submit" data-batch-save>Save ticked subscriptions</button>
-        <a class="btn secondary" href="{{ url_for('main.subscriptions') }}">Cancel</a>
+    <div class="save-bar">
+        <p>
+            Only what is in each picture was filled in. Saving adds every ticked row
+            together; if one has a problem, nothing is saved until it is fixed.
+        </p>
+        <div class="form-actions">
+            <a class="btn btn-ghost" href="{{ url_for('main.subscriptions') }}">Cancel</a>
+            <button class="btn btn-primary" type="submit" data-batch-save>{{ icon("check", 18) }}<span>Save ticked subscriptions</span></button>
+        </div>
     </div>
 </form>
 {% endif %}
 
 {% if skipped %}
-<section class="panel">
-    <h2 class="panel-heading">Not imported</h2>
-    <ul class="batch-skipped">
+<section class="card" style="margin-top: 20px">
+    <div class="section-title">
+        <h2>Not imported</h2>
+        <p>{{ skipped | length }} {{ "image" if skipped | length == 1 else "images" }}</p>
+    </div>
+    <ul class="skipped">
         {% for card in skipped %}
         <li>
-            <strong>{{ card.filename }}</strong>
-            {% if card.rejected %}
-                <span class="muted">{{ card.rejected }}</span>
-            {% else %}
-                <span class="muted">Nothing recognisable was found in it.</span>
-                {% if card.text %}
-                <details class="scan-raw">
-                    <summary>Show the text read from it</summary>
-                    <pre class="ocr-text">{{ card.text }}</pre>
-                </details>
+            {{ icon("alert", 18) }}
+            <div>
+                <strong>{{ card.filename }}</strong>
+                {% if card.rejected %}
+                    <div class="muted">{{ card.rejected }}</div>
+                {% else %}
+                    <div class="muted">Nothing recognisable was found in it.</div>
                 {% endif %}
+            </div>
+            {% if card.text %}
+            <details class="scan-raw">
+                <summary>Show the text read from it</summary>
+                <pre class="ocr-text">{{ card.text }}</pre>
+            </details>
             {% endif %}
         </li>
         {% endfor %}
     </ul>
-    <p class="muted">
+    <p class="muted" style="margin-top: 8px">
         You can <a href="{{ url_for('main.add_subscription') }}">add these by hand</a>,
         or try a sharper or less cropped screenshot.
     </p>

@@ -1,13 +1,11 @@
 USE subscription_management;
 
-INSERT INTO categories (category_name, description) VALUES
-('Entertainment', 'Movies and streaming platforms'),
-('Music', 'Music streaming services'),
-('Productivity', 'Work and productivity tools'),
-('Gaming', 'Gaming subscriptions and passes'),
-('Education', 'Learning platforms and courses');
+-- Demo data only. The categories are created by schema.sql, since the app
+-- needs them whether or not this file is ever loaded.
 
--- Password for all demo users is: password123
+-- Password for all demo users is: password123. The demo accounts have
+-- already "seen" the first-run tour, so signing in to one goes straight to
+-- the dashboard; a newly registered account still gets it.
 INSERT INTO users (username, email, password_hash) VALUES
 ('student', 'student@example.com', 'pbkdf2:sha256:1000000$studentSalt2026$f2361fc8d333680e9a038495e14f1a11c59e92193fc09c8231ce1559368f3114'),
 ('alex', 'alex@example.com', 'pbkdf2:sha256:1000000$alexSalt2026$0495bb450ee1a9b86dd4fc685aebe45bbff48a3817d14f727b31385926661249'),
@@ -16,6 +14,9 @@ INSERT INTO users (username, email, password_hash) VALUES
 ('nisha@gmail.com', 'nisha@gmail.com', 'pbkdf2:sha256:1000000$nishaSalt2026$4573a7395efb369f91f8818c6d263bdd6584290810eb339aa67472e5c49cfdaa'),
 ('thanishq@gmail.com', 'thanishq@gmail.com', 'pbkdf2:sha256:1000000$thanishqSalt2026$6f9475ce4b4fbbb6a1952b390d578b6be109649e7986a5af83e9cdc6ce17614b'),
 ('shakthy@gmail.com', 'shakthy@gmail.com', 'pbkdf2:sha256:1000000$shakthySalt2026$ccf0fa86b084558ebfbf4f8e58e1f09f49d936f814c6a7a143350653b909983b');
+
+-- The demo accounts skip the first-run tour; see the comment above.
+UPDATE users SET tour_completed_at = CURRENT_TIMESTAMP;
 
 INSERT INTO subscriptions
 (user_id, category_id, service_name, monthly_cost, renewal_date, payment_status, notes) VALUES

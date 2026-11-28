@@ -194,6 +194,25 @@ def cmd_doctor(_args: argparse.Namespace) -> int:
     else:
         ok("scan_imports table exists")
 
+    # The first-run tour's column arrived later still; same treatment.
+    connection = connect()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT COUNT(*) FROM information_schema.columns "
+                "WHERE table_schema = DATABASE() AND table_name = 'users' "
+                "AND column_name = 'tour_completed_at'"
+            )
+            has_tour_column = cursor.fetchone()[0] == 1
+    finally:
+        connection.close()
+    if has_tour_column:
+        ok("users.tour_completed_at exists")
+    else:
+        warn("No users.tour_completed_at, so new accounts will not get the "
+             "first-run tour. Add it with:  mysql -u root -p "
+             "subscription_management < sql/migrations/002_add_tour_completed_at.sql")
+
     # Step 4: is there anything in it?
     connection = connect()
     try:
@@ -207,7 +226,7 @@ def cmd_doctor(_args: argparse.Namespace) -> int:
 
     if categories == 0:
         warn("No categories. Subscriptions cannot be added without one. "
-             "Run:  python manage.py seed")
+             "Run:  python manage.py init-db")
     else:
         ok(f"{categories} categories, {users} users")
 

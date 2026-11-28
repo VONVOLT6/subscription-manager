@@ -14,6 +14,9 @@ CREATE TABLE users (
     username VARCHAR(50) NOT NULL UNIQUE,
     email VARCHAR(100) NOT NULL UNIQUE,
     password_hash VARCHAR(255) NOT NULL,
+    -- When the first-run tour was finished or skipped. NULL means the account
+    -- has not seen it yet, so it opens on the next visit to the dashboard.
+    tour_completed_at TIMESTAMP NULL DEFAULT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -22,6 +25,16 @@ CREATE TABLE categories (
     category_name VARCHAR(50) NOT NULL UNIQUE,
     description VARCHAR(150)
 );
+
+-- Reference data, not demo data: a subscription cannot be saved without a
+-- category, so every database starts with these. The demo accounts and their
+-- subscriptions are separate, in seed.sql, and entirely optional.
+INSERT INTO categories (category_name, description) VALUES
+('Entertainment', 'Movies and streaming platforms'),
+('Music', 'Music streaming services'),
+('Productivity', 'Work and productivity tools'),
+('Gaming', 'Gaming subscriptions and passes'),
+('Education', 'Learning platforms and courses');
 
 CREATE TABLE subscriptions (
     subscription_id INT AUTO_INCREMENT PRIMARY KEY,

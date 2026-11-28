@@ -4,7 +4,7 @@ Track what you're subscribed to, what it costs per month, and what renews next.
 Flask, MySQL, and server-rendered HTML — no JavaScript framework.
 
 Built for a DBMS lab, then hardened: CSRF protection, input validation, a
-one-command setup, and 213 tests.
+one-command setup, and 288 tests.
 
 ---
 
@@ -19,7 +19,7 @@ cp .env.example .env
 python manage.py new-secret
 docker compose up -d
 pip install -r requirements.txt
-python manage.py init-db --seed
+python manage.py init-db
 python app.py
 ```
 
@@ -30,15 +30,16 @@ file uses), then:
 
 ```bash
 pip install -r requirements.txt
-python manage.py init-db --seed
+python manage.py init-db
 python app.py
 ```
 
-Sign in with the seeded account:
+That gives an empty app with the five categories in place. Create an account
+and a short tour shows you around on the first visit.
 
-| Email | Password |
-|---|---|
-| `student@example.com` | `password123` |
+**Demo data is optional.** `python manage.py seed` adds seven sample accounts
+with subscriptions (sign in as `student@example.com` / `password123`), which is
+handy for a demonstration and nothing else; `init-db --seed` does both steps.
 
 **If anything goes wrong, run `python manage.py doctor`.** It checks the server,
 the login, the database, the tables and the seed data in order, and tells you
@@ -53,8 +54,8 @@ to run, not a stack trace.
 | Command | What it does |
 |---|---|
 | `python manage.py doctor` | Diagnose the setup, step by step |
-| `python manage.py init-db [--seed]` | Create the database and tables |
-| `python manage.py seed` | Load the demo data |
+| `python manage.py init-db [--seed]` | Create the database, tables and categories |
+| `python manage.py seed` | Load the optional demo accounts |
 | `python manage.py new-secret` | Generate a `SECRET_KEY` into `.env` |
 | `python manage.py reset-db` | Drop and rebuild (asks first) |
 
@@ -62,8 +63,10 @@ to run, not a stack trace.
 
 ## What it does
 
-- **Dashboard** — active count, monthly spend, yearly estimate, and anything
-  renewing within seven days, plus spending by category.
+- **Dashboard** — what you spend a month and a year, how much renews in the
+  next seven days and what, the average subscription, where the money goes by
+  category, and what you added last. A new account gets a welcome with both
+  ways to start instead of a page of zeros.
 - **Subscriptions** — add, edit, delete, and filter by name, category and
   status at once. Filters live in the URL, so a filtered view is bookmarkable.
 - **Scan a screenshot** — upload a picture of a billing page, a payment email
@@ -72,12 +75,17 @@ to run, not a stack trace.
   monthly one. Nothing is saved automatically: you get the add form filled in,
   with each reading marked certain, likely or a guess, and the text it read
   shown underneath. See [Screenshot scanning](#screenshot-scanning).
-- **Scan several at once** — up to ten screenshots in one upload, reviewed on
-  one page with a card per image, and saved together. See
+- **Scan several at once** — up to twenty screenshots in one upload, reviewed
+  as a list with a row per image, and saved together. See
   [Several screenshots at once](#several-screenshots-at-once).
 - **Analytics** — spend by category, status breakdown, and a six-month renewal
   trend.
 - **Renewal state** — overdue, due soon, or on track, computed from today.
+- **A first-run tour** — a new account's first visit dims the screen and
+  lights up each part of the app in turn (Scan, Add, Subscriptions, Analytics,
+  the theme switch, Help) with a line on what it does. Tap the circle or press
+  Next. It opens by itself once per account, recorded in the database, and
+  Help can replay it.
 - **Built-in help** — every feature and every failure mode explained inside the
   app, at `/help`. It is reachable signed out, because someone who cannot sign
   in is exactly who needs it.
@@ -111,9 +119,13 @@ users ──< subscriptions >── categories
   carries card digits, addresses and email addresses the application has no
   need for once the fields are read.
 
-A database created before this table existed needs
-`sql/migrations/001_add_scan_imports.sql`. `manage.py doctor` says so if it is
-missing.
+`users.tour_completed_at` records when an account finished or skipped the
+first-run tour; it stays NULL until then.
+
+A database created before these existed needs the migrations in
+`sql/migrations/`: `001_add_scan_imports.sql`, then
+`002_add_tour_completed_at.sql`. Both are safe to run twice, and `manage.py
+doctor` names whichever is missing.
 
 Plus three indexes on the foreign keys and the renewal date, and two views
 (`view_user_monthly_spending`, `view_upcoming_renewals`) that encapsulate the
@@ -197,14 +209,18 @@ it simply guessed:
 ### Several screenshots at once
 
 Someone setting the app up has every subscription to enter, so the scan page
-takes up to ten images in one upload. They are read in parallel (Tesseract
-runs as a separate process per image, so this is real parallelism) and shown on
-one page, a card per screenshot: what was found and how sure, beside the
-ordinary fields. The rules are the single scan's, card by card. Category and
-status are left on "Choose", and nothing is saved until you save.
+takes up to twenty images in one upload. Before anything is sent, the page
+shows each one as a thumbnail that can be removed, and checks the count and
+sizes. The images are read in parallel (Tesseract runs as a separate process
+per image, so this is real parallelism; twenty take a few seconds) and shown as
+a review list, one row per screenshot. A coloured line under each field shows
+how sure the reading was, and "What was read" opens the evidence. The rules are
+the single scan's, row by row. Category and status are left on "Choose"; a
+toolbar fills either into every ticked row that is still empty, so twenty rows
+are not forty dropdowns. Nothing is saved until you save.
 
-- **All or nothing.** Every ticked card is validated, and if any has a problem,
-  nothing is saved and that card is marked. Saving the good cards and sending
+- **All or nothing.** Every ticked row is validated, and if any has a problem,
+  nothing is saved and that row is marked. Saving the good rows and sending
   back the bad one would turn "fix it and press save again" into duplicates of
   everything that had already gone in.
 - **One bad file does not sink the batch.** A file that is not an image, or an
@@ -213,7 +229,7 @@ status are left on "Choose", and nothing is saved until you save.
 - **Repeats are caught.** The same image twice in one batch starts unticked the
   second time, and an image saved in an earlier import is flagged.
 - **Still nothing stored.** If saving fails validation the page has to be shown
-  again, but the image and OCR text are long gone by then. So each card carries
+  again, but the image and OCR text are long gone by then. So each row carries
   what the scan found as a small hidden field in the form itself. It is display
   only: what gets saved always comes from the editable inputs, so a tampered
   payload can change what its own page shows and nothing else.
@@ -254,9 +270,9 @@ one module, `subscription_app/uploads.py`, that a view cannot forget to call:
   dropped. There is no upload directory to secure, to serve by accident, or to
   fill up.
 - **The raised body limit applies to one route.** `MAX_CONTENT_LENGTH` is
-  app-wide, and set to 25 MB for a batch of screenshots (each one still held to
+  app-wide, and set to 50 MB for a batch of screenshots (each one still held to
   10 MB), so a `before_request` hook holds every other endpoint to 1 MB.
-  Without it, every form in the application would accept a 25 MB POST.
+  Without it, every form in the application would accept a 50 MB POST.
 
 ---
 
@@ -313,6 +329,28 @@ offer OCR punctuation noise as a service name.
 
 ---
 
+## Design
+
+Light by default, with a matching dark theme that follows the device setting
+until you pick one with the button at the top (remembered per browser). Trust
+blue for actions, green for money, amber and red only where something needs
+attention. Every colour is a CSS token, so the dark theme is one block of
+overrides rather than a second stylesheet.
+
+- **Money in rupees, written the Indian way:** ₹1,23,456, in tabular figures so
+  amounts in a column line up. Nothing is rounded to the rupee: ₹1,675.60
+  stays ₹1,675.60, and a figure the app works out (an average) is given to the
+  paisa. Amounts stay `Decimal` from MySQL to the page, never `float`.
+- **Charts are HTML and CSS, not `<canvas>`:** they follow the theme, stay
+  sharp at any zoom, never overlap their own labels, and a screen reader reads
+  them as the lists they are.
+- **A top bar on a computer, a tab bar on a phone,** with Scan in the middle.
+- **No icon font, web font or CDN.** Icons are inline SVG; the app works with
+  no internet connection at all.
+- **Everything works without JavaScript.** Scripts add the theme switch,
+  thumbnails, live counts and bulk fill; forms and validation never depend on
+  them.
+
 ## Layout
 
 ```
@@ -321,18 +359,20 @@ manage.py                  setup CLI: doctor, init-db, seed, new-secret
 docker-compose.yml         MySQL 8.4, health-checked
 sql/
 ├── schema.sql             tables, constraints, indexes, views
-├── seed.sql               demo data
+├── seed.sql               optional demo accounts
+├── migrations/            for databases made by an older schema.sql
 └── sample_queries.sql     the JOIN/GROUP BY/aggregate queries
 subscription_app/
 ├── __init__.py            app factory, config, error handlers
 ├── db.py                  connections, context manager, error translation
 ├── security.py            CSRF
 ├── validators.py          form rules, testable in isolation
-├── helpers.py             login_required, date arithmetic
+├── helpers.py             login_required, rupees, badge colours, dates
+├── batch.py               scanning many screenshots: pure, tested helpers
 ├── routes.py              views
-├── templates/             including help.html and setup_required.html
-└── static/
-tests/                     90 tests
+├── templates/             pages, plus _icons.html (inline SVG icons and badges)
+└── static/                one stylesheet and one script, no build step
+tests/                     288 tests
 ```
 
 ---

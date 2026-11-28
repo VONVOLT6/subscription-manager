@@ -1,12 +1,14 @@
 {% extends "base.html" %}
+{% from "_icons.html" import icon %}
 
 {% block content %}
-<section class="notice-card">
-    <span class="notice-code">Error {{ code }}</span>
+<section class="card notice">
+    <span class="chip chip-muted notice-code">Error {{ code }}</span>
     <h1>{{ heading }}</h1>
-    <p>{{ message }}</p>
-    <p style="margin-top:24px">
-        <a class="btn primary" href="{{ url_for('main.home') }}">Back to the dashboard</a>
-    </p>
+    <p class="muted">{{ message }}</p>
+    <div class="form-actions" style="margin-top: 22px">
+        <a class="btn btn-primary" href="{{ url_for('main.home') }}">{{ icon("home", 18) }}Back to the dashboard</a>
+        <a class="btn btn-ghost" href="{{ url_for('main.help_page') }}">Help</a>
+    </div>
 </section>
 {% endblock %}

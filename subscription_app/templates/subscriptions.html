@@ -1,88 +1,101 @@
 {% extends "base.html" %}
+{% from "_icons.html" import icon, avatar, reminder, status %}
 
 {% block content %}
+{% set filtered = selected_search or selected_category or selected_status %}
+{% set active_total = subscriptions | selectattr("payment_status", "equalto", "Active") | sum(attribute="monthly_cost") %}
+
 <header class="page-header">
     <div>
         <h1>Subscriptions</h1>
-        <p class="page-subtitle">{{ subscriptions|length }} {{ "subscription" if subscriptions|length == 1 else "subscriptions" }}{% if selected_search or selected_category or selected_status %} matching your filters{% endif %}.</p>
+        <p class="page-subtitle">
+            {{ subscriptions | length }} {{ "subscription" if subscriptions | length == 1 else "subscriptions" }}{% if filtered %} matching your filters{% endif %}, soonest renewal first.
+        </p>
     </div>
     <div class="header-actions">
-        <a class="btn secondary" href="{{ url_for('main.scan_subscription') }}">Scan a screenshot</a>
-        <a class="btn primary" href="{{ url_for('main.add_subscription') }}">+ Add Subscription</a>
+        <a class="btn btn-secondary" href="{{ url_for('main.scan_subscription') }}">{{ icon("scan", 18) }}Scan screenshots</a>
+        <a class="btn btn-primary" href="{{ url_for('main.add_subscription') }}">{{ icon("plus", 18) }}Add subscription</a>
     </div>
 </header>
 
-<section class="panel">
-    <form method="GET" class="filters">
-        <input type="search" name="search" value="{{ selected_search }}" placeholder="Search service name">
-        <select name="category_id">
-            <option value="">All Categories</option>
-            {% for category in categories %}
+<section class="card card-flush">
+    <form method="GET" class="toolbar" data-auto-submit role="search">
+        <label class="input-with-icon">
+            <span class="visually-hidden">Search by service name</span>
+            {{ icon("search", 18) }}
+            <input type="search" name="search" value="{{ selected_search }}" placeholder="Search by service name">
+        </label>
+        <label>
+            <span class="visually-hidden">Category</span>
+            <select name="category_id">
+                <option value="">All categories</option>
+                {% for category in categories %}
                 <option value="{{ category.category_id }}" {% if selected_category == category.category_id|string %}selected{% endif %}>
                     {{ category.category_name }}
                 </option>
-            {% endfor %}
-        </select>
-        <select name="status">
-            <option value="">All Status</option>
-            {% for status in ["Active", "Expired", "Cancelled"] %}
-                <option value="{{ status }}" {% if selected_status == status %}selected{% endif %}>{{ status }}</option>
-            {% endfor %}
-        </select>
-        <button class="btn secondary" type="submit">Filter</button>
+                {% endfor %}
+            </select>
+        </label>
+        <label>
+            <span class="visually-hidden">Status</span>
+            <select name="status">
+                <option value="">Any status</option>
+                {% for value in ["Active", "Expired", "Cancelled"] %}
+                <option value="{{ value }}" {% if selected_status == value %}selected{% endif %}>{{ value }}</option>
+                {% endfor %}
+            </select>
+        </label>
+        <div class="form-actions">
+            <button class="btn btn-secondary filter-submit" type="submit">Filter</button>
+            {% if filtered %}<a class="btn btn-ghost" href="{{ url_for('main.subscriptions') }}">Clear</a>{% endif %}
+        </div>
     </form>
 
-    <div class="table-wrap">
-        <table>
-            <thead>
-                <tr>
-                    <th>Service</th>
-                    <th>Category</th>
-                    <th>Monthly Cost</th>
-                    <th>Renewal Date</th>
-                    <th>Reminder</th>
-                    <th>Status</th>
-                    <th>Actions</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for sub in subscriptions %}
-                <tr>
-                    <td>
-                        <strong>{{ sub.service_name }}</strong>
-                        {% if sub.notes %}<small>{{ sub.notes }}</small>{% endif %}
-                    </td>
-                    <td>{{ sub.category_name }}</td>
-                    <td>Rs. {{ "%.2f"|format(sub.monthly_cost) }}</td>
-                    <td>{{ sub.renewal_date.strftime("%d %b %Y") }}</td>
-                    <td>
-                        {% set days = days_until(sub.renewal_date) %}
-                        {% if sub.payment_status != "Active" %}
-                            <span class="pill muted-pill">No reminder</span>
-                        {% elif days < 0 %}
-                            <span class="pill danger-pill">Overdue</span>
-                        {% elif days <= 7 %}
-                            <span class="pill warning-pill">Due soon</span>
-                        {% else %}
-                            <span class="pill success-pill">On track</span>
-                        {% endif %}
-                    </td>
-                    <td><span class="status {{ sub.payment_status|lower }}">{{ sub.payment_status }}</span></td>
-                    <td class="actions">
-                        <a class="btn tiny" href="{{ url_for('main.edit_subscription', subscription_id=sub.subscription_id) }}">Edit</a>
-                        <form method="POST" action="{{ url_for('main.delete_subscription', subscription_id=sub.subscription_id) }}">
-                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                            <button class="btn tiny danger" type="submit" data-confirm-delete>Delete</button>
-                        </form>
-                    </td>
-                </tr>
-                {% else %}
-                <tr>
-                    <td colspan="7" class="muted">No matching subscriptions found.</td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
+    {% if subscriptions %}
+    <ul class="sub-list">
+        {% for sub in subscriptions %}
+        <li class="sub-item">
+            {{ avatar(sub.service_name) }}
+            <div class="sub-name">
+                <span class="row-title">{{ sub.service_name }}</span>
+                <span class="row-meta">
+                    {{ status(sub.payment_status) }}
+                    {% if sub.notes %}<span title="{{ sub.notes }}">{{ sub.notes | truncate(60) }}</span>{% endif %}
+                </span>
+            </div>
+            <span class="sub-cat muted">{{ sub.category_name }}</span>
+            <div class="sub-when">
+                <span class="num">{{ sub.renewal_date.strftime("%d %b %Y") }}</span>
+                <small>{{ reminder(sub) }}</small>
+            </div>
+            <span class="row-amount num">{{ sub.monthly_cost | inr }}<small>per month</small></span>
+            <div class="sub-actions">
+                <a class="icon-btn" href="{{ url_for('main.edit_subscription', subscription_id=sub.subscription_id) }}"
+                   aria-label="Edit {{ sub.service_name }}" title="Edit">{{ icon("edit", 18) }}</a>
+                <form method="POST" action="{{ url_for('main.delete_subscription', subscription_id=sub.subscription_id) }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button class="icon-btn danger" type="submit" data-confirm-delete="{{ sub.service_name }}"
+                            aria-label="Delete {{ sub.service_name }}" title="Delete">{{ icon("trash", 18) }}</button>
+                </form>
+            </div>
+        </li>
+        {% endfor %}
+    </ul>
+    <div class="list-footer">
+        <span>{{ subscriptions | length }} shown</span>
+        <span class="num">Active among these: <strong>{{ active_total | inr }}</strong> a month</span>
     </div>
+    {% else %}
+    <div class="empty">
+        {{ icon("search", 28) }}
+        {% if filtered %}
+        <h3>No matching subscriptions found</h3>
+        <p>Try another name, or <a href="{{ url_for('main.subscriptions') }}">clear the filters</a>.</p>
+        {% else %}
+        <h3>No subscriptions yet</h3>
+        <p><a href="{{ url_for('main.scan_subscription') }}">Scan your billing screenshots</a> or <a href="{{ url_for('main.add_subscription') }}">add one by hand</a>.</p>
+        {% endif %}
+    </div>
+    {% endif %}
 </section>
 {% endblock %}

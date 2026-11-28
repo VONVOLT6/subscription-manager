@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 import secrets
-from datetime import timedelta
+from datetime import date, timedelta
 
 from dotenv import load_dotenv
 from flask import Flask, abort, render_template, request
@@ -12,6 +12,7 @@ from flask import Flask, abort, render_template, request
 from subscription_app import security
 from subscription_app.batch import MAX_BATCH_BYTES
 from subscription_app.db import DatabaseUnavailable
+from subscription_app.helpers import days_until, inr, service_hue
 from subscription_app.uploads import MAX_UPLOAD_BYTES
 
 __version__ = "2.0.0"
@@ -30,6 +31,18 @@ def create_app(config_overrides: dict | None = None) -> Flask:
     _configure(app, config_overrides or {})
     _register_security(app)
     _register_error_handlers(app)
+
+    # Formatting every template shares: money in rupees with Indian digit
+    # grouping, and a stable colour for each service's letter badge.
+    app.jinja_env.filters["inr"] = inr
+    app.jinja_env.filters["service_hue"] = service_hue
+    app.jinja_env.globals["days_until"] = days_until
+
+    @app.context_processor
+    def inject_today() -> dict:
+        # Per request, not at import: a server left running past midnight
+        # must not keep showing yesterday's date.
+        return {"today": date.today()}
 
     from subscription_app.routes import main
 
